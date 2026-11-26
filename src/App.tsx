@@ -42,7 +42,6 @@ const copy = {
     darkThemeShort: "Dark",
     enterFullscreen: "Enter fullscreen",
     exitFullscreen: "Exit fullscreen",
-    fullscreen: "Fullscreen",
     configuration: "Nginx configuration",
     expandConfig: "Expand config panel",
     collapseConfig: "Collapse config panel",
@@ -126,7 +125,6 @@ const copy = {
     darkThemeShort: "深色",
     enterFullscreen: "进入全屏",
     exitFullscreen: "退出全屏",
-    fullscreen: "全屏",
     configuration: "Nginx 配置",
     expandConfig: "展开配置面板",
     collapseConfig: "收起配置面板",
@@ -590,7 +588,6 @@ function Workspace() {
     >
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark">N</span>
           <span>Nginx UI</span>
         </div>
         <nav className="menu" aria-label={language === "zh" ? "工具栏" : "Toolbar"}>
@@ -625,14 +622,12 @@ function Workspace() {
             <span className="menu-action-label">{text.exportPngShort}</span>
           </button>
           <button
-            className="fullscreen-button"
             aria-label={fullscreen ? text.exitFullscreen : text.enterFullscreen}
             aria-pressed={fullscreen}
             title={fullscreen ? text.exitFullscreen : text.enterFullscreen}
             onClick={toggleFullscreen}
           >
             {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
-            <span>{fullscreen ? text.exitFullscreen : text.fullscreen}</span>
           </button>
           <a
             href="https://github.com/fishandsheep/ngui"
@@ -699,7 +694,7 @@ function Workspace() {
                 maxHeight={460}
                 header={(
                   <div className="issues-header">
-                    <strong>{(issueScope === "route" ? text.routeIssues : text.allIssues).toUpperCase()}</strong>
+                    <strong>{issueScope === "route" ? text.routeIssues : text.allIssues}</strong>
                     <button type="button" className="issues-scope-toggle" onClick={() => setIssueScope((scope) => scope === "route" ? "all" : "route")}>
                       {issueScope === "route" ? text.showAllIssues : text.showRouteIssues}
                     </button>

@@ -16,7 +16,7 @@ Nginx UI Topology 是一个本地优先的 Web 工具，用于可视化 Nginx �
 
 ## Beta 状态
 
-当前发布版本为 `v0.1.0-beta.1`。首版面向桌面端最新版 Chrome、Firefox 和 Safari，输出是针对文档化 Nginx 子集的可解释静态推断，不是精确的 Nginx 运行时模拟器。
+当前发布版本为 `v0.1.0-beta.2`。首版面向桌面端最新版 Chrome、Firefox 和 Safari，输出是针对文档化 Nginx 子集的可解释静态推断，不是精确的 Nginx 运行时模拟器。
 
 ## 截图
 

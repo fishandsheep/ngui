@@ -16,7 +16,7 @@ Nginx UI Topology is a local-first web tool for visualizing nginx routing behavi
 
 ## Beta status
 
-The current release is `v0.1.0-beta.1`. The first release targets current desktop Chrome, Firefox, and Safari versions. Its output is explainable static inference over the documented nginx subset, not an exact nginx runtime emulator.
+The current release is `v0.1.0-beta.2`. The first release targets current desktop Chrome, Firefox, and Safari versions. Its output is explainable static inference over the documented nginx subset, not an exact nginx runtime emulator.
 
 ## Screenshots
 

@@ -23,9 +23,9 @@ colors:
 typography:
   headline:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "19px"
-    fontWeight: 700
-    lineHeight: 1.25
+    fontSize: "18px"
+    fontWeight: 500
+    lineHeight: 1.2
   body:
     fontFamily: "Inter, ui-sans-serif, system-ui, sans-serif"
     fontSize: "13px"

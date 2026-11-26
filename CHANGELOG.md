@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.0-beta.2] - 2026-11-26
+
+- Refresh the interface typography and layout: one unified type scale, quieter headings, and fewer decorative badges and borders.
+- Make the top-bar fullscreen control icon-only; its accessible name is unchanged.
+- Fix route trace steps being centered instead of left-aligned.
+
 ## [0.1.0-beta.1] - 2026-08-06
 
 Initial public Beta release.
