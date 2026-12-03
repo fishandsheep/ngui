@@ -227,10 +227,42 @@ describe("App accessibility and interaction states", () => {
     expect(document.querySelector('.code-gutter-line-active[data-line="5"]')).toBeInTheDocument();
   });
 
+  it("keeps request inputs visible while the route result stays collapsed", () => {
+    render(<App />);
+
+    const title = screen.getByRole("button", { name: "请求路由模拟" });
+    expect(title).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "路径" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "协议" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "实时模拟" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("region", { name: "路由结果" })).not.toBeInTheDocument();
+
+    fireEvent.click(title);
+
+    expect(title).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "路由结果" })).toBeInTheDocument();
+  });
+
+  it("walks through the interface from the guided tour button", () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "开始功能导览" }));
+
+    expect(document.querySelector(".ngui-tour-popover")).toBeInTheDocument();
+    expect(screen.getByText("欢迎使用 Nginx UI")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "跳过导览" }));
+
+    expect(document.querySelector(".ngui-tour-popover")).not.toBeInTheDocument();
+  });
+
   it("updates the request route simulation after live mode is enabled", () => {
     vi.useFakeTimers();
     render(<App />);
 
+    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
+    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
     expect(screen.getAllByText("路由追踪").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByRole("textbox", { name: "路径" }), { target: { value: "/grpc" } });
     act(() => {
@@ -245,6 +277,8 @@ describe("App accessibility and interaction states", () => {
     vi.useFakeTimers();
     render(<App />);
 
+    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
+    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
     const port = screen.getByRole("textbox", { name: "端口" }) as HTMLInputElement;
     fireEvent.change(port, { target: { value: "" } });
     act(() => {
@@ -258,6 +292,8 @@ describe("App accessibility and interaction states", () => {
   it("makes route trace steps actionable in the source editor", () => {
     render(<App />);
 
+    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
+    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
     const trace = document.querySelector(".route-trace");
     expect(trace).toBeInTheDocument();
     const steps = trace?.querySelectorAll("button") || [];

@@ -904,17 +904,16 @@ button:disabled {
   box-shadow: 0 4px 8px rgba(0, 0, 0, 0.20);
 }
 
-.simulator-collapse {
-  display: block;
-}
-
 .simulator-title {
   position: relative;
   width: 100%;
   min-height: 38px;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   padding: 8px 30px 8px 10px;
+  border: 0;
+  border-radius: 0;
   color: var(--text);
   font-size: var(--fs-card-title);
   font-weight: 500;
@@ -922,12 +921,9 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
   cursor: pointer;
-  list-style: none;
-}
-
-.simulator-title::-webkit-details-marker {
-  display: none;
+  background: none;
 }
 
 .simulator-title::after {
@@ -939,7 +935,7 @@ button:disabled {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.simulator-collapse[open] .simulator-title::after {
+.simulator-title[aria-expanded="true"]::after {
   transform: rotate(0);
 }
 
@@ -1631,4 +1627,130 @@ button:disabled {
     animation: none;
     stroke-dasharray: 0;
   }
+}
+
+/* Guided tour (driver.js) — palettes mirror .app-shell and .app-shell.light so the
+   popover stays on-theme even though driver.js mounts it outside .app-shell. */
+
+.ngui-tour-popover {
+  --tour-bg: #101827;
+  --tour-panel-2: #151f32;
+  --tour-line: #26344e;
+  --tour-muted: #8ea0bc;
+  --tour-text: #e7edf7;
+  --tour-button: #121c2d;
+  --tour-accent: #49d6a6;
+  --tour-accent-2: #5ea2ff;
+}
+
+.ngui-tour-popover.ngui-tour-light {
+  --tour-bg: #ffffff;
+  --tour-panel-2: #f0f3f8;
+  --tour-line: #d8e0ec;
+  --tour-muted: #65758c;
+  --tour-text: #172033;
+  --tour-button: #ffffff;
+  --tour-accent: #138a68;
+  --tour-accent-2: #2368d4;
+}
+
+.driver-popover.ngui-tour-popover {
+  padding: 14px 16px;
+  border: 1px solid var(--tour-line);
+  border-radius: 10px;
+  background-color: var(--tour-bg);
+  color: var(--tour-text);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.30);
+  font-family: inherit;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-title {
+  margin: 0;
+  color: var(--tour-text);
+  font-size: var(--fs-body);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-title:not([style*="none"]) + .driver-popover-description {
+  margin-top: 6px;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-description {
+  margin-bottom: 0;
+  color: var(--tour-muted);
+  font-size: var(--fs-meta);
+  line-height: 1.55;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-progress-text {
+  color: var(--tour-muted);
+  font-size: var(--fs-meta);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-close-btn {
+  color: color-mix(in srgb, var(--tour-muted) 75%, transparent);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-close-btn:hover,
+.driver-popover.ngui-tour-popover .driver-popover-close-btn:focus-visible {
+  color: var(--tour-text);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-footer-btn {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid var(--tour-line);
+  border-radius: 6px;
+  background-color: var(--tour-button);
+  color: var(--tour-text);
+  font-family: inherit;
+  font-size: var(--fs-meta);
+  line-height: 1.2;
+  cursor: pointer;
+  transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-footer-btn:hover,
+.driver-popover.ngui-tour-popover .driver-popover-footer-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--tour-accent-2) 48%, var(--tour-line));
+  background-color: color-mix(in srgb, var(--tour-button) 82%, var(--tour-panel-2));
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-footer-btn.driver-popover-btn-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-next-btn {
+  border-color: color-mix(in srgb, var(--tour-accent) 55%, var(--tour-line));
+  color: var(--tour-accent);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-arrow {
+  border: 5px solid var(--tour-bg);
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-arrow-side-left {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-right-color: transparent;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-arrow-side-right {
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-arrow-side-top {
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
+}
+
+.driver-popover.ngui-tour-popover .driver-popover-arrow-side-bottom {
+  border-top-color: transparent;
+  border-left-color: transparent;
+  border-right-color: transparent;
 }

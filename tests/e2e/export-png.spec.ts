@@ -1,8 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { dismissFirstVisitTour } from "./helpers";
 
 test("exports topology PNG with visible edge paths", async ({ page }) => {
   await page.goto("/");
+  await dismissFirstVisitTour(page);
   await page.waitForSelector("path.react-flow__edge-path:not(.dimmed-edge)");
   const edgeColors = await page.locator("path.react-flow__edge-path:not(.dimmed-edge)").evaluateAll((paths) => [
     ...new Set(paths.map((path) => getComputedStyle(path).stroke))
