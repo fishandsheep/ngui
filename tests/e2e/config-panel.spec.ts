@@ -14,18 +14,19 @@ test("allows the request route simulator to expand and collapse", async ({ page 
   await page.goto("/");
   await dismissFirstVisitTour(page);
 
-  const title = page.locator(".request-simulator .simulator-title");
-  const outcome = page.locator(".simulation-outcome");
-  await expect(title).toHaveAttribute("aria-expanded", "false");
-  await expect(outcome).toHaveCount(0);
-
-  await title.click();
-
-  await expect(title).toHaveAttribute("aria-expanded", "true");
+  const pill = page.locator(".request-simulator .simulator-pill");
+  const outcome = page.locator(".right-panel .simulation-outcome");
+  await expect(pill).toBeVisible();
   await expect(outcome).toBeVisible();
 
+  await pill.click();
+
+  const title = page.locator(".request-simulator .simulator-title");
+  await expect(title).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("textbox", { name: /Host|主机/ })).toBeVisible();
+
   await title.click();
 
-  await expect(title).toHaveAttribute("aria-expanded", "false");
-  await expect(outcome).toHaveCount(0);
+  await expect(pill).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /Host|主机/ })).toHaveCount(0);
 });

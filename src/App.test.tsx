@@ -29,10 +29,7 @@ describe("App accessibility and interaction states", () => {
 
     expect(screen.getByRole("textbox", { name: "Nginx 配置" })).toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "搜索拓扑" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "路径" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "端口" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "从配置选择请求" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "请求路由模拟" })).toBeInTheDocument();
     expect(screen.getByLabelText("上传 Nginx 配置")).toHaveAttribute("type", "file");
     expect(screen.getByText("上传")).toBeInTheDocument();
     expect(screen.getByText("示例")).toBeInTheDocument();
@@ -41,6 +38,12 @@ describe("App accessibility and interaction states", () => {
     expect(screen.getByText("JSON")).toBeInTheDocument();
     expect(screen.getByText("PNG")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "拓扑工作区全屏" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
+    expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "路径" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "端口" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "从配置选择请求" })).toBeInTheDocument();
   });
 
   it("exposes the configuration panel expansion state", () => {
@@ -227,20 +230,18 @@ describe("App accessibility and interaction states", () => {
     expect(document.querySelector('.code-gutter-line-active[data-line="5"]')).toBeInTheDocument();
   });
 
-  it("keeps request inputs visible while the route result stays collapsed", () => {
+  it("collapses the request simulator into a pill until opened", () => {
     render(<App />);
 
-    const title = screen.getByRole("button", { name: "请求路由模拟" });
-    expect(title).toHaveAttribute("aria-expanded", "false");
+    const pill = screen.getByRole("button", { name: "请求路由模拟" });
+    expect(pill).toBeInTheDocument();
+    expect(document.querySelector(".right-panel .simulation-outcome")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "主机" })).not.toBeInTheDocument();
+
+    fireEvent.click(pill);
+
+    expect(screen.getByRole("button", { name: "请求路由模拟" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "路径" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "协议" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "实时模拟" })).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByRole("region", { name: "路由结果" })).not.toBeInTheDocument();
-
-    fireEvent.click(title);
-
-    expect(title).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("region", { name: "路由结果" })).toBeInTheDocument();
   });
 

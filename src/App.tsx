@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import ReactFlow, { Background, ControlButton, Controls, MiniMap, Panel, ReactFlowProvider, useReactFlow, applyNodeChanges, type Edge, type Node, type OnNodesChange } from "reactflow";
 import "reactflow/dist/style.css";
-import { Compass, Copy, Download, FileJson, Github, Languages, Maximize, Maximize2, Minimize, Moon, PanelLeftClose, PanelLeftOpen, Pause, Play, RefreshCcw, RefreshCw, Search, Sun, Upload } from "lucide-react";
+import { Compass, Copy, Download, FileJson, Github, Languages, Maximize, Maximize2, Minimize, Moon, PanelLeftClose, PanelLeftOpen, Pause, Play, RefreshCcw, RefreshCw, Route, Search, Sun, Upload } from "lucide-react";
 import { driver, type DriveStep, type Driver } from "driver.js";
 import "driver.js/dist/driver.css";
 import { toPng } from "html-to-image";
@@ -121,7 +121,7 @@ const copy = {
     tourIssuesTitle: "Route issues",
     tourIssuesDesc: "Parser errors and advisory checks stay linked to their config lines — click one to jump straight there.",
     tourSimulatorTitle: "Request route simulation",
-    tourSimulatorDesc: "Collapsed by default. Click the title to open it, then enter a host, path, scheme, and port to simulate a request.",
+    tourSimulatorDesc: "Collapsed into a small pill at the top-left of the canvas. Click it to open the form, then enter a host, path, scheme, and port to simulate a request.",
     tourCanvasTitle: "Topology canvas",
     tourCanvasDesc: "Drag nodes, zoom, and navigate with the minimap. The matched route is highlighted while live simulation is on.",
     tourDetailsTitle: "Topology details",
@@ -224,7 +224,7 @@ const copy = {
     tourIssuesTitle: "路由问题",
     tourIssuesDesc: "解析错误与配置建议都关联到对应配置行，点击问题即可跳转。",
     tourSimulatorTitle: "请求路由模拟",
-    tourSimulatorDesc: "默认折叠。点击标题展开，输入主机、路径、协议和端口即可模拟一次请求。",
+    tourSimulatorDesc: "默认收起为画布左上角的小按钮，点击展开后输入主机、路径、协议和端口即可模拟一次请求。",
     tourCanvasTitle: "拓扑画布",
     tourCanvasDesc: "拖拽节点、缩放画布，用小地图快速定位；开启模拟后命中链路会点亮。",
     tourDetailsTitle: "拓扑详情",
@@ -910,130 +910,135 @@ function Workspace() {
               <RefreshCw size={16} />
             </ControlButton>
           </Controls>
-          <Panel position="top-left" className="request-simulator" aria-label={text.simulator}>
-            <button
-              type="button"
-              className="simulator-title"
-              aria-expanded={simulatorOpen}
-              onClick={() => setSimulatorOpen((open) => !open)}
-            >
-              <span>{text.simulator}</span>
-            </button>
-            <div className="simulator-fields">
-              <label className="request-suggestion">
-                <span>{text.requestSuggestion}</span>
-                <select
-                  aria-label={text.requestSuggestion}
-                  value=""
-                  onChange={(event) => {
-                    const suggestion = requestSuggestions.find((candidate) => JSON.stringify(candidate) === event.target.value);
-                    if (!suggestion) return;
-                    requestInputTouchedRef.current = true;
-                    setSimulationInput(suggestion);
-                    setSimulationPort(suggestion.port ? String(suggestion.port) : "");
-                  }}
-                >
-                  <option value="">{text.requestSuggestionPlaceholder}</option>
-                  {requestSuggestions.map((suggestion) => (
-                    <option key={JSON.stringify(suggestion)} value={JSON.stringify(suggestion)}>
-                      {suggestion.host || "(any host)"}{suggestion.path} · {suggestion.scheme}:{suggestion.port}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>{text.host}</span>
-                <input
-                  value={simulationInput.host}
-                  ref={requestHostRef}
-                  aria-label={text.host}
-                  placeholder={text.hostPlaceholder}
-                  title={text.hostPlaceholder}
-                  onChange={(event) => {
-                    requestInputTouchedRef.current = true;
-                    setSimulationInput((value) => ({ ...value, host: event.target.value.trim() }));
-                  }}
-                />
-              </label>
-              <label>
-                <span>{text.path}</span>
-                <input
-                  value={simulationInput.path}
-                  aria-label={text.path}
-                  aria-describedby={simulationPathHelp ? "simulation-path-help" : undefined}
-                  onChange={(event) => {
-                    requestInputTouchedRef.current = true;
-                    setSimulationInput((value) => ({ ...value, path: event.target.value }));
-                  }}
-                />
-              </label>
-              <label>
-                <span>{text.scheme}</span>
-                <select
-                  value={simulationInput.scheme}
-                  aria-label={text.scheme}
-                  onChange={(event) => {
-                    requestInputTouchedRef.current = true;
-                    const scheme = event.target.value as RequestSimulationInput["scheme"];
-                    setSimulationPort((port) => {
-                      if (scheme === "https" && port === "80") return "443";
-                      if (scheme === "http" && port === "443") return "80";
-                      return port;
-                    });
-                    setSimulationInput((value) => ({
-                      ...value,
-                      scheme,
-                      port: scheme === "https" && value.port === 80 ? 443 : scheme === "http" && value.port === 443 ? 80 : value.port
-                    }));
-                  }}
-                >
-                  <option value="http">http</option>
-                  <option value="https">https</option>
-                </select>
-              </label>
-              <label className="simulator-port">
-                <span>{text.port}</span>
-                <input
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={simulationPort}
-                  aria-label={text.port}
-                  onChange={(event) => {
-                    requestInputTouchedRef.current = true;
-                    const { displayValue, port } = parsePortInput(event.target.value);
-                    setSimulationPort(displayValue);
-                    setSimulationInput((value) => ({ ...value, port }));
-                  }}
-                />
-              </label>
+          <Panel position="top-left" className={`request-simulator${simulatorOpen ? " simulator-open" : ""}`} aria-label={text.simulator}>
+            {!simulatorOpen ? (
               <button
                 type="button"
-                aria-label={text.simulate}
-                title={text.simulate}
-                aria-pressed={simulationEnabled}
-                className="simulator-live-toggle"
-                onClick={() => {
-                  setSimulationEnabled((enabled) => {
-                    const next = !enabled;
-                    setStatusMessage(next ? text.simulationOn : text.simulationOff);
-                    return next;
-                  });
-                }}
+                className={`simulator-pill${simulationEnabled ? " is-live" : ""}`}
+                aria-label={text.simulator}
+                title={text.simulator}
+                onClick={() => setSimulatorOpen(true)}
               >
-                {simulationEnabled ? <Pause size={14} /> : <Play size={14} />}
-                <span className="sr-only">{simulationEnabled ? text.simulationOn : text.simulationOff}</span>
+                <Route size={14} />
+                <span>{text.simulator}</span>
               </button>
-              {simulatorOpen ? (
-                <SimulationOutcome
-                  simulation={simulation}
-                  enabled={simulationEnabled}
-                  language={language}
-                  pathHelp={simulationPathHelp}
-                  incomplete={graph.issues.some((issue) => issue.source === "parse")}
-                  onStepClick={focusRouteStep}
-                />
-              ) : null}
-            </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="simulator-title"
+                  aria-expanded="true"
+                  onClick={() => setSimulatorOpen(false)}
+                >
+                  <span>{text.simulator}</span>
+                </button>
+                <div className="simulator-fields">
+                  <label className="request-suggestion">
+                    <span>{text.requestSuggestion}</span>
+                    <select
+                      aria-label={text.requestSuggestion}
+                      value=""
+                      onChange={(event) => {
+                        const suggestion = requestSuggestions.find((candidate) => JSON.stringify(candidate) === event.target.value);
+                        if (!suggestion) return;
+                        requestInputTouchedRef.current = true;
+                        setSimulationInput(suggestion);
+                        setSimulationPort(suggestion.port ? String(suggestion.port) : "");
+                      }}
+                    >
+                      <option value="">{text.requestSuggestionPlaceholder}</option>
+                      {requestSuggestions.map((suggestion) => (
+                        <option key={JSON.stringify(suggestion)} value={JSON.stringify(suggestion)}>
+                          {suggestion.host || "(any host)"}{suggestion.path} · {suggestion.scheme}:{suggestion.port}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{text.host}</span>
+                    <input
+                      value={simulationInput.host}
+                      ref={requestHostRef}
+                      aria-label={text.host}
+                      placeholder={text.hostPlaceholder}
+                      title={text.hostPlaceholder}
+                      onChange={(event) => {
+                        requestInputTouchedRef.current = true;
+                        setSimulationInput((value) => ({ ...value, host: event.target.value.trim() }));
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>{text.path}</span>
+                    <input
+                      value={simulationInput.path}
+                      aria-label={text.path}
+                      aria-describedby={simulationPathHelp ? "simulation-path-help" : undefined}
+                      onChange={(event) => {
+                        requestInputTouchedRef.current = true;
+                        setSimulationInput((value) => ({ ...value, path: event.target.value }));
+                      }}
+                    />
+                  </label>
+                  <label>
+                    <span>{text.scheme}</span>
+                    <select
+                      value={simulationInput.scheme}
+                      aria-label={text.scheme}
+                      onChange={(event) => {
+                        requestInputTouchedRef.current = true;
+                        const scheme = event.target.value as RequestSimulationInput["scheme"];
+                        setSimulationPort((port) => {
+                          if (scheme === "https" && port === "80") return "443";
+                          if (scheme === "http" && port === "443") return "80";
+                          return port;
+                        });
+                        setSimulationInput((value) => ({
+                          ...value,
+                          scheme,
+                          port: scheme === "https" && value.port === 80 ? 443 : scheme === "http" && value.port === 443 ? 80 : value.port
+                        }));
+                      }}
+                    >
+                      <option value="http">http</option>
+                      <option value="https">https</option>
+                    </select>
+                  </label>
+                  <label className="simulator-port">
+                    <span>{text.port}</span>
+                    <input
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={simulationPort}
+                      aria-label={text.port}
+                      onChange={(event) => {
+                        requestInputTouchedRef.current = true;
+                        const { displayValue, port } = parsePortInput(event.target.value);
+                        setSimulationPort(displayValue);
+                        setSimulationInput((value) => ({ ...value, port }));
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    aria-label={text.simulate}
+                    title={text.simulate}
+                    aria-pressed={simulationEnabled}
+                    className="simulator-live-toggle"
+                    onClick={() => {
+                      setSimulationEnabled((enabled) => {
+                        const next = !enabled;
+                        setStatusMessage(next ? text.simulationOn : text.simulationOff);
+                        return next;
+                      });
+                    }}
+                  >
+                    {simulationEnabled ? <Pause size={14} /> : <Play size={14} />}
+                    <span className="sr-only">{simulationEnabled ? text.simulationOn : text.simulationOff}</span>
+                  </button>
+                </div>
+              </>
+            )}
           </Panel>
           <Panel position="top-right" className="canvas-actions">
             <button
@@ -1053,7 +1058,7 @@ function Workspace() {
       </main>
 
       <aside className="right-panel" aria-label={text.details} aria-live="polite">
-        <DetailPanel selected={selected} graph={graph} language={language} simulation={simulation} />
+        <DetailPanel selected={selected} graph={graph} language={language} simulation={simulation} simulationEnabled={simulationEnabled} pathHelp={simulationPathHelp} onStepClick={focusRouteStep} />
       </aside>
 
       <div className="sr-only" role="status" aria-live="polite">{statusMessage}</div>
@@ -1221,14 +1226,22 @@ function IssuePanelShell({
   );
 }
 
-function DetailPanel({ selected, graph, language, simulation }: { selected: TopologyNode | TopologyEdge | null; graph: TopologyGraph; language: Language; simulation: RequestSimulationResult }) {
+function DetailPanel({ selected, graph, language, simulation, simulationEnabled, pathHelp, onStepClick }: { selected: TopologyNode | TopologyEdge | null; graph: TopologyGraph; language: Language; simulation: RequestSimulationResult; simulationEnabled: boolean; pathHelp: string; onStepClick: (step: RequestRouteStep) => void }) {
   const text = copy[language];
+  const incomplete = graph.issues.some((issue) => issue.source === "parse");
   if (!selected) {
     return (
       <div className="empty-detail">
         <h2>{text.details}</h2>
         <p>{text.detailsEmpty}</p>
-        <SimulationSummary simulation={simulation} language={language} />
+        <SimulationOutcome
+          simulation={simulation}
+          enabled={simulationEnabled}
+          language={language}
+          pathHelp={pathHelp}
+          incomplete={incomplete}
+          onStepClick={onStepClick}
+        />
       </div>
     );
   }
@@ -1240,7 +1253,6 @@ function DetailPanel({ selected, graph, language, simulation }: { selected: Topo
     <div className="detail-content">
       <span className="detail-kind">{selected.type}</span>
       <h2>{isNode ? selected.label : selected.label || text.flowEdge}</h2>
-      <SimulationSummary simulation={simulation} language={language} compact />
       {isNode && selected.subtitle ? <p className="subtitle">{translateExplanation(selected.subtitle, language)}</p> : null}
       {isNode && selected.source ? <p className="line">{formatLocation(selected.source.line, selected.source.file, language)}</p> : null}
       {!isNode && selected.sourceLocation ? <p className="line">{text.source}: {formatLocation(selected.sourceLocation.line, selected.sourceLocation.file, language)}</p> : null}
@@ -1268,6 +1280,14 @@ function DetailPanel({ selected, graph, language, simulation }: { selected: Topo
           </ul>
         </>
       ) : null}
+      <SimulationOutcome
+        simulation={simulation}
+        enabled={simulationEnabled}
+        language={language}
+        pathHelp={pathHelp}
+        incomplete={incomplete}
+        onStepClick={onStepClick}
+      />
     </div>
   );
 }
@@ -1322,28 +1342,6 @@ function SimulationOutcome({ simulation, enabled, language, pathHelp, incomplete
             ))}
           </ol>
         </div>
-      ) : null}
-    </section>
-  );
-}
-
-function SimulationSummary({ simulation, language, compact = false }: { simulation: RequestSimulationResult; language: Language; compact?: boolean }) {
-  const text = copy[language];
-  return (
-    <section className={`simulation-summary ${compact ? "compact" : ""}`} aria-label={text.simulator}>
-      <div className="simulation-summary__top">
-        <strong>{translateSimulation(simulation.summary, language)}</strong>
-        <span>{text.simulationConfidence}: {text.confidenceValue[simulation.confidence]}</span>
-      </div>
-      {simulation.confidence !== "high" ? (
-        <p className="simulation-summary__note">{text.simulationUnavailable}</p>
-      ) : null}
-      {!compact ? (
-        <ul>
-          {simulation.reasons.map((reason) => (
-            <li key={reason}>{translateSimulation(reason, language)}</li>
-          ))}
-        </ul>
       ) : null}
     </section>
   );
