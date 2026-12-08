@@ -5,6 +5,8 @@
  * source of truth for keys, so a missing translation is a type error.
  */
 
+export type Language = "en" | "zh";
+
 export interface MessageParams {
   [key: string]: string | number;
 }

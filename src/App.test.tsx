@@ -1,13 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import App from "./App";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppRoot } from "./app/App";
 
 vi.mock("reactflow", () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ReactFlowProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Background: () => null,
-  Controls: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Controls: () => <div />,
   ControlButton: ({ children, ...props }: { children: ReactNode; title?: string; onClick?: () => void }) => <button {...props}>{children}</button>,
   MiniMap: () => null,
   Panel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -17,292 +17,197 @@ vi.mock("reactflow", () => ({
 
 vi.mock("html-to-image", () => ({ toPng: vi.fn() }));
 
-describe("App accessibility and interaction states", () => {
+/**
+ * The workspace settles asynchronously on purpose: edits are debounced (180 ms)
+ * and tracing runs through the worker client. Every assertion below therefore
+ * waits for the specific settled text, never for "something changed" — a
+ * mid-flight render could otherwise satisfy the check and capture a stale view.
+ */
+const settledIssues = (substring: string, timeout = 5000) =>
+  waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent(substring), { timeout });
+
+const PROXY_CONFIG = "http { server { listen 80; location /api/ { proxy_pass http://payments/v1/; } } upstream payments { server 10.0.0.5:8080; } }";
+const NO_HANDLER_CONFIG = "http { server { listen 80; location /x { add_header A b; } } upstream u {} }";
+const CREDENTIAL_CONFIG = 'http { server { listen 80; location / { proxy_pass http://up; proxy_set_header Authorization "Bearer eyJhbGciOiJub25lIjoxfQ"; } } upstream up { server 127.0.0.1:80; } }';
+
+describe("workspace", () => {
+  beforeEach(() => {
+    // Deterministic session: skip the tour, pin the interface language.
+    window.localStorage.setItem("ngui-tour-done", "1");
+    window.localStorage.setItem("ngui-language", "en");
+  });
+
   afterEach(() => {
     cleanup();
     window.localStorage.clear();
-    vi.useRealTimers();
   });
 
-  it("provides names for configuration, search, upload, and icon actions", () => {
-    render(<App />);
+  it("traces the first configured route without being asked", async () => {
+    render(<AppRoot />);
 
-    expect(screen.getByRole("textbox", { name: "Nginx 配置" })).toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: "搜索拓扑" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "请求路由模拟" })).toBeInTheDocument();
-    expect(screen.getByLabelText("上传 Nginx 配置")).toHaveAttribute("type", "file");
-    expect(screen.getByText("上传")).toBeInTheDocument();
-    expect(screen.getByText("示例")).toBeInTheDocument();
-    expect(screen.getByText("示例配置")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "导出拓扑 JSON" })).toBeInTheDocument();
-    expect(screen.getByText("JSON")).toBeInTheDocument();
-    expect(screen.getByText("PNG")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "拓扑工作区全屏" })).toBeInTheDocument();
+    const input = await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+    await waitFor(() => expect(input).toHaveValue("https://example.com/api/"), { timeout: 4000 });
 
-    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
-    expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "路径" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "端口" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "从配置选择请求" })).toBeInTheDocument();
+    const result = await screen.findByRole("region", { name: "Route result" }, { timeout: 6000 });
+    await waitFor(() => expect(result.className).not.toContain("route-result--idle"), { timeout: 4000 });
+    expect(result).toHaveTextContent("Confidence:");
+    expect(result).toHaveTextContent("static file /var/www/html/index.html");
   });
 
-  it("exposes the configuration panel expansion state", () => {
-    render(<App />);
-    const toggle = screen.getByRole("button", { name: "收起配置面板" });
+  it("keeps the host when only a path is typed and rejects nonsense", async () => {
+    const { container } = render(<AppRoot />);
+    const input = await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+    await waitFor(() => expect(input).toHaveValue("https://example.com/api/"), { timeout: 4000 });
 
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    fireEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "展开配置面板" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.change(input, { target: { value: "/api/users" } });
+    expect(input).toHaveValue("/api/users");
+    expect(container.querySelector(".request-bar__preview")).toHaveTextContent("host example.com");
+    expect(container.querySelector(".request-bar__preview")).toHaveTextContent("port 443");
+
+    fireEvent.change(input, { target: { value: "not a host!" } });
+    const hint = await screen.findByRole("alert", {}, { timeout: 3000 });
+    expect(hint).toHaveTextContent("Not a valid request");
+    expect(input).toHaveAttribute("aria-invalid", "true");
   });
 
-  it("announces deferred topology updates while search settles", async () => {
-    vi.useFakeTimers();
-    render(<App />);
+  it("shows issues with severity counts and jumps to the editor line", async () => {
+    render(<AppRoot />);
+    const editor = await screen.findByRole("textbox", { name: "Nginx configuration" }, { timeout: 8000 });
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "搜索拓扑" }), { target: { value: "api" } });
-    expect(screen.getByText("正在更新拓扑...")).toHaveAttribute("role", "status");
+    fireEvent.change(editor, { target: { value: PROXY_CONFIG } });
+    await settledIssues("proxies to http://payments/v1/");
 
-    await act(async () => {
-      vi.advanceTimersByTime(130);
-    });
+    // Route scope only shows what the trace touches; switch to everything.
+    fireEvent.click(screen.getByRole("button", { name: "Every issue in the configuration" }));
+    await settledIssues("has no server_name");
 
-    expect(screen.queryByText("正在更新拓扑...")).not.toBeInTheDocument();
+    fireEvent.click(document.querySelector("button.issue-item__main") as HTMLElement);
+
+    expect(editor).toHaveFocus();
+    expect(document.querySelector(".code-line-active")).not.toBeNull();
+  }, 15000);
+
+  it("filters issues by severity", async () => {
+    render(<AppRoot />);
+    const editor = await screen.findByRole("textbox", { name: "Nginx configuration" }, { timeout: 8000 });
+
+    fireEvent.change(editor, { target: { value: NO_HANDLER_CONFIG } });
+    await settledIssues("has no handler");
+
+    // Switching scope only sticks once the config has settled: the live-trace
+    // re-arm resets it to route scope while a new suggestion is still coming.
+    fireEvent.click(screen.getByRole("button", { name: "Every issue in the configuration" }));
+    await settledIssues("has no server entries");
+
+    // No errors in this configuration: the error filter empties the list.
+    fireEvent.click(screen.getByRole("button", { name: "Errors: 0" }));
+    await waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent("No issues found"), { timeout: 4000 });
+    expect(document.querySelector(".issues")).not.toHaveTextContent("has no handler");
+
+    // Warnings survive the warning filter; hints do not.
+    fireEvent.click(screen.getByRole("button", { name: "Warnings: 1" }));
+    await settledIssues("has no server entries");
+    expect(document.querySelector(".issues")).not.toHaveTextContent("has no handler");
+  }, 15000);
+
+  it("switches interface language", async () => {
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+    expect(document.documentElement.lang).toBe("en");
+
+    fireEvent.click(screen.getByRole("button", { name: "切换到中文" }));
+    expect(document.documentElement.lang).toBe("zh-CN");
+
+    fireEvent.click(screen.getByRole("button", { name: "切换到中文" }));
+    expect(document.documentElement.lang).toBe("en");
   });
 
-  it("toggles the topology workspace focus mode", () => {
-    const { container } = render(<App />);
-    const focusButton = screen.getByRole("button", { name: "拓扑工作区全屏" });
+  it("toggles the theme through data-theme", async () => {
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+    const before = document.documentElement.dataset.theme;
 
-    fireEvent.click(focusButton);
-    expect(container.querySelector(".app-shell")).toHaveClass("canvas-focused");
-    expect(screen.getByRole("button", { name: "显示两侧面板" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.theme).not.toBe(before);
 
-    fireEvent.click(screen.getByRole("button", { name: "显示两侧面板" }));
-    expect(container.querySelector(".app-shell")).not.toHaveClass("canvas-focused");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.dataset.theme).toBe(before);
   });
 
-  it("switches concise interface copy between Chinese and English", () => {
-    render(<App />);
+  it("exports JSON without directives unless they are opted in", async () => {
+    const createObjectURL = vi.fn(() => "blob:mock");
+    const revokeObjectURL = vi.fn();
+    const originalCreate = URL.createObjectURL;
+    const originalRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL as unknown as typeof URL.revokeObjectURL;
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to English" }));
+    try {
+      render(<AppRoot />);
+      await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
 
-    expect(screen.getByRole("searchbox", { name: "Search topology" })).toHaveAttribute("placeholder", "Search server, upstream, backend...");
-    expect(screen.getByRole("heading", { name: "Topology details" })).toBeInTheDocument();
-    expect(screen.getByText("Select a node or edge to inspect source directives, line numbers, and connected flow.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Switch to Chinese" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Export topology as JSON" }));
+      const dialog = await screen.findByRole("dialog", { name: "Export" }, { timeout: 3000 });
 
-    fireEvent.click(screen.getByRole("button", { name: "Switch to Chinese" }));
-    expect(screen.getByRole("heading", { name: "拓扑详情" })).toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: /Include source directives/ })).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: /Include the current route trace/ })).toBeChecked();
+
+      fireEvent.click(screen.getByRole("button", { name: "Download" }));
+      await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1), { timeout: 3000 });
+      await waitFor(() => expect(dialog).not.toHaveAttribute("open"), { timeout: 3000 });
+    } finally {
+      URL.createObjectURL = originalCreate;
+      URL.revokeObjectURL = originalRevoke;
+    }
   });
 
-  it("shows unified issue count and Chinese issue messages", () => {
-    vi.useFakeTimers();
-    render(<App />);
+  it("warns before exporting a configuration with an embedded credential", async () => {
+    render(<AppRoot />);
+    const editor = await screen.findByRole("textbox", { name: "Nginx configuration" }, { timeout: 8000 });
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: { value: "http { server { listen 80; location / { proxy_pass http://missing_pool; } } }" }
-    });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Export topology as JSON" }));
+    fireEvent.change(editor, { target: { value: CREDENTIAL_CONFIG } });
 
-    const issues = screen.getByLabelText("2 个配置问题");
-    expect(issues).toBeInTheDocument();
-    expect(issues.textContent).toContain("[提示] L1: HTTP server 块没有 server_name 指令。");
+    // The warning appears as soon as the debounced analysis lands.
+    const dialog = screen.getByRole("dialog", { name: "Export" });
+    await waitFor(() => expect(dialog).toHaveTextContent(/credential/i), { timeout: 5000 });
+  }, 15000);
+
+  it("focuses search and request with keyboard shortcuts", async () => {
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(screen.getByRole("searchbox", { name: "Search topology" })).toHaveFocus();
+
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(screen.getByRole("combobox", { name: "Request" })).toHaveFocus();
   });
 
-  it("translates issue messages after switching to English", () => {
-    vi.useFakeTimers();
-    render(<App />);
+  it("loads an example from the menu", async () => {
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
 
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: { value: "http { server { listen 80; location / { proxy_pass http://missing_pool; } } }" }
-    });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Switch to English" }));
-    const issues = screen.getByLabelText("2 configuration issues");
-    expect(issues).toBeInTheDocument();
-    expect(issues.textContent).toContain("[INFO] L1: HTTP server block has no server_name directive.");
+    fireEvent.click(screen.getByRole("button", { name: "Examples" }));
+    fireEvent.click(screen.getByRole("option", { name: /Broken config/ }));
+
+    const editor = screen.getByRole("textbox", { name: "Nginx configuration" }) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toContain("upstream payments"), { timeout: 4000 });
+    await settledIssues("No server declares default_server");
   });
 
-  it("renders issues even when the config has only advisory checks", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: { value: "http { server { listen 80; location /docs { add_header X-Test ok; } } }" }
-    });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    const issues = screen.getByLabelText("2 个配置问题");
-    expect(issues).toBeInTheDocument();
-    expect(issues.textContent).toContain("没有识别到终结路由指令");
-  });
-
-  it("jumps to the matching config line when an issue is clicked", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: { value: "events {}\nhttp { server { location /docs { add_header X-Test ok; } } }" }
-    });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    const issues = screen.getByLabelText("3 个配置问题");
-    const issueButtons = issues.querySelectorAll("button.issue-item");
-    expect(issueButtons).toHaveLength(3);
-    const resizeHandle = screen.getByRole("separator", { name: "调整问题面板高度" });
-    expect(resizeHandle).toHaveAttribute("aria-valuenow", "304");
-    fireEvent.keyDown(resizeHandle, { key: "ArrowDown", code: "ArrowDown" });
-    expect(resizeHandle).toHaveAttribute("aria-valuenow", "328");
-
-    fireEvent.click(issueButtons[0]);
-
-    const textarea = screen.getByRole("textbox", { name: "Nginx 配置" }) as HTMLTextAreaElement;
-    expect(textarea).toHaveFocus();
-    expect(textarea.selectionStart).toBeGreaterThan(0);
-    expect(document.querySelector('.code-line-active[data-line="2"]')).toBeInTheDocument();
-  });
-
-  it("keeps issue line jump available after switching to English", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: { value: "events {}\nhttp { server { location /docs { add_header X-Test ok; } } }" }
-    });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "Switch to English" }));
-
-    const issues = screen.getByLabelText("3 configuration issues");
-    const issueButtons = issues.querySelectorAll("button.issue-item");
-    expect(issueButtons).toHaveLength(3);
-
-    fireEvent.keyDown(issueButtons[0], { key: "Enter", code: "Enter" });
-
-    const textarea = screen.getByRole("textbox", { name: "Nginx configuration" }) as HTMLTextAreaElement;
-    expect(textarea).toHaveFocus();
-    expect(document.querySelector('.code-line-active[data-line="2"]')).toBeInTheDocument();
-  });
-
-  it("keeps issue line and jump target exactly aligned when blank lines exist", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.change(screen.getByRole("textbox", { name: "Nginx 配置" }), {
-      target: {
-        value: [
-          "events {}",
-          "",
-          "http {",
-          "  server {",
-          "    location /docs {",
-          "      add_header X-Test ok;",
-          "    }",
-          "  }",
-          "}"
-        ].join("\n")
-      }
-    });
-
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    const issues = screen.getByLabelText("3 个配置问题");
-    const issueButtons = [...issues.querySelectorAll("button.issue-item")];
-    const locationIssue = issueButtons.find((button) => button.textContent?.includes("L5:"));
-    expect(locationIssue).toBeDefined();
-    expect(locationIssue?.textContent).toContain("L5:");
-
-    fireEvent.click(locationIssue!);
-
-    expect(document.querySelector('.code-line-active[data-line="5"]')).toBeInTheDocument();
-    expect(document.querySelector('.code-gutter-line-active[data-line="5"]')).toBeInTheDocument();
-  });
-
-  it("collapses the request simulator into a pill until opened", () => {
-    render(<App />);
-
-    const pill = screen.getByRole("button", { name: "请求路由模拟" });
-    expect(pill).toBeInTheDocument();
-    expect(document.querySelector(".right-panel .simulation-outcome")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "主机" })).not.toBeInTheDocument();
-
-    fireEvent.click(pill);
-
-    expect(screen.getByRole("button", { name: "请求路由模拟" })).toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "主机" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "路由结果" })).toBeInTheDocument();
-  });
-
-  it("walks through the interface from the guided tour button", () => {
-    render(<App />);
-
-    fireEvent.click(screen.getByRole("button", { name: "开始功能导览" }));
-
-    expect(document.querySelector(".ngui-tour-popover")).toBeInTheDocument();
-    expect(screen.getByText("欢迎使用 Nginx UI")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: "跳过导览" }));
-
-    expect(document.querySelector(".ngui-tour-popover")).not.toBeInTheDocument();
-  });
-
-  it("updates the request route simulation after live mode is enabled", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
-    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
-    expect(screen.getAllByText("路由追踪").length).toBeGreaterThan(0);
-    fireEvent.change(screen.getByRole("textbox", { name: "路径" }), { target: { value: "/grpc" } });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    expect(screen.getAllByText(/example.com\/grpc 命中/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("静态置信度: 高").length).toBeGreaterThan(0);
-  });
-
-  it("allows clearing the request route simulation port", () => {
-    vi.useFakeTimers();
-    render(<App />);
-
-    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
-    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
-    const port = screen.getByRole("textbox", { name: "端口" }) as HTMLInputElement;
-    fireEvent.change(port, { target: { value: "" } });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-
-    expect(port.value).toBe("");
-    expect(screen.getAllByText("输入端口后才能模拟请求路由。").length).toBeGreaterThan(0);
-  });
-
-  it("makes route trace steps actionable in the source editor", () => {
-    render(<App />);
-
-    fireEvent.click(screen.getByRole("button", { name: "请求路由模拟" }));
-    fireEvent.click(screen.getByRole("button", { name: "实时模拟" }));
-    const trace = document.querySelector(".route-trace");
-    expect(trace).toBeInTheDocument();
-    const steps = trace?.querySelectorAll("button") || [];
-    expect(steps.length).toBeGreaterThanOrEqual(3);
-
-    fireEvent.click(steps[2]);
-
-    expect(screen.getByRole("textbox", { name: "Nginx 配置" })).toHaveFocus();
-    expect(document.querySelector(".code-line-active")).toBeInTheDocument();
+  it("recovers from a crash with the reset screen", async () => {
+    const Bomber = () => {
+      throw new Error("boom");
+    };
+    const { ErrorBoundary } = await import("./components/ErrorBoundary");
+    const { container } = render(
+      <ErrorBoundary language="en" onReset={() => undefined}>
+        <Bomber />
+      </ErrorBoundary>
+    );
+    expect(container).toHaveTextContent("Something went wrong");
+    expect(container).toHaveTextContent("Reset the workspace");
   });
 });

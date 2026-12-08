@@ -3,6 +3,21 @@ import "@testing-library/jest-dom/vitest";
 Object.defineProperty(window.navigator, "language", { configurable: true, value: "zh-CN" });
 
 /**
+ * jsdom implements `<dialog>` without `showModal`, so any component that opens
+ * a modal would crash the workspace under test. The polyfill only toggles the
+ * `open` attribute — exactly what the tests need to observe.
+ */
+if (typeof HTMLDialogElement !== "undefined" && typeof HTMLDialogElement.prototype.showModal !== "function") {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+}
+
+/**
  * Node 25+ exposes a global `localStorage` that is `undefined` unless
  * `--localstorage-file` is passed, and it shadows the jsdom implementation
  * that Vitest installs. Make the storage API deterministic on every Node

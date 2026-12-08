@@ -1,0 +1,176 @@
+/* Application frame: top bar, three-column workspace, request bar row. */
+
+.app-shell {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.app-shell.drag-over::after {
+  content: "";
+  position: fixed;
+  inset: 6px;
+  z-index: 40;
+  border: 2px dashed color-mix(in srgb, var(--accent) 70%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  pointer-events: none;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  z-index: 5;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fs-section);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.nginx-chip {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  background: var(--button);
+  font-size: var(--fs-meta);
+  white-space: nowrap;
+}
+
+.nginx-chip:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent-2) 48%, var(--line));
+}
+
+.nginx-chip--passed {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.nginx-chip--failed {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+}
+
+.topbar-stats {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-inline: auto;
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.topbar-stats .has-errors {
+  color: var(--danger);
+}
+
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--left-panel-width, 340px) minmax(0, 1fr) 348px;
+}
+
+.workspace:has(.left-panel.panel-collapsed) {
+  grid-template-columns: 52px minmax(0, 1fr) 348px;
+}
+
+.workspace:has(.canvas-focused) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.canvas-focused .left-panel,
+.canvas-focused .right-panel {
+  display: none;
+}
+
+.canvas-column {
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.canvas-holder {
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: grid;
+}
+
+.right-panel {
+  min-height: 0;
+  font-size: var(--fs-body);
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 18px;
+  overflow-y: auto;
+}
+
+@media (max-width: 1100px) {
+  .workspace {
+    grid-template-columns: min(var(--left-panel-width, 300px), 42vw) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(180px, 30vh);
+  }
+
+  .right-panel {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 14px 18px;
+  }
+
+  .menu-action-label {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  body {
+    overflow: auto;
+  }
+
+  .app-shell {
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+
+  .workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(360px, 60vh) auto;
+  }
+
+  .right-panel {
+    grid-column: 1;
+    grid-row: 3;
+    min-height: 220px;
+  }
+}
