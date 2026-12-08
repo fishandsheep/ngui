@@ -1,11 +1,42 @@
 import { expect, test } from "@playwright/test";
-import { dismissFirstVisitTour } from "./helpers";
+import { pinEnglishUi, skipTour, waitForIssues } from "./helpers";
 
-test("traces an imported request and jumps from an issue to its source", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await pinEnglishUi(page);
+  await skipTour(page);
   await page.goto("/");
-  await dismissFirstVisitTour(page);
+  await page.locator(".request-bar__input").waitFor({ state: "visible" });
+});
 
-  const configuration = page.getByRole("textbox", { name: /Nginx configuration|Nginx 配置/ });
+test("traces the first configured route without being asked", async ({ page }) => {
+  const input = page.locator(".request-bar__input");
+  await expect(input).toHaveValue(/https:\/\/example\.com/);
+
+  const result = page.getByRole("region", { name: "Route result" });
+  await expect(result).not.toContainText("Enter a request above");
+  await expect(page.locator(".route-trace")).toBeVisible();
+});
+
+test("traces a typed URL and keeps the host for bare paths", async ({ page }) => {
+  const input = page.locator(".request-bar__input");
+
+  await input.fill("https://shop.example.com/api/users?id=7");
+  const result = page.getByRole("region", { name: "Route result" });
+  await expect(result).not.toContainText("Enter a request above", { timeout: 10_000 });
+  await expect(page.locator(".route-trace")).toContainText(/shop\.example\.com|\/api\/users/);
+
+  await input.fill("/health");
+  await expect(page.locator(".request-bar__preview")).toContainText("shop.example.com");
+});
+
+test("reports an invalid request inline", async ({ page }) => {
+  await page.locator(".request-bar__input").fill("not a host!");
+  await expect(page.locator(".request-hint.is-invalid")).toBeVisible();
+  await expect(page.locator(".request-bar__input")).toHaveAttribute("aria-invalid", "true");
+});
+
+test("jumps from an issue to its source line", async ({ page }) => {
+  const configuration = page.getByRole("textbox", { name: "Nginx configuration" });
   await configuration.fill(`http {
   server {
     listen 80;
@@ -16,20 +47,13 @@ test("traces an imported request and jumps from an issue to its source", async (
   }
 }`);
 
-  await page.getByText(/Request route simulation|请求路由模拟/).click();
-  await page.getByRole("textbox", { name: /Host|主机/ }).fill("demo.example");
-  await page.getByRole("textbox", { name: /Path|路径/ }).fill("/health");
+  await waitForIssues(page, /missing_pool/);
 
-  await page.getByRole("button", { name: /Live simulation|实时模拟/ }).click();
-
-  const result = page.getByRole("region", { name: /Route result|路由结果/ });
-  await expect(result).toContainText(/demo\.example/);
-  await expect(page.locator(".route-trace")).toBeVisible();
-
-  const issue = page.locator("button.issue-item").first();
-  await expect(issue).toContainText(/missing_pool/);
-  await expect(issue).toBeVisible();
+  const issue = page.locator("button.issue-item__main").first();
+  await expect(issue).toContainText(/missing_pool|proxy_pass/);
   await issue.click();
+
   await expect(configuration).toBeFocused();
   await expect.poll(() => configuration.inputValue()).toContain("missing_pool");
+  await expect(page.locator(".code-line-active")).toHaveCount(1);
 });
