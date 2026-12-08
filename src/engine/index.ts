@@ -3,7 +3,6 @@ import { analyzeConfig } from "./analyze";
 import { buildConfigModel, type ConfigModel } from "./model";
 import { buildTopologyGraph } from "./topology";
 import type { TopologyGraph } from "./types";
-import { traceRequest } from "./trace/engine";
 
 /**
  * Public engine surface. Everything here is pure: no DOM, no React, no I/O.

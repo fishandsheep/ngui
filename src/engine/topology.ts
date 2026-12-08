@@ -1,6 +1,6 @@
 import { hash, type NginxBlock, type NginxDirective, type ParsedSource, type SourceLocation } from "./ast";
 import { directiveRouteNodeId, edgeId, entryNodeId, locationNodeId, serverNodeId, targetNodeId, upstreamNodeId, variableNodeId } from "./ids";
-import type { ConfigModel, LocationModel, ServerModel } from "./model";
+import type { ConfigModel, LocationModel } from "./model";
 import { PASS_DIRECTIVES, ROUTE_DIRECTIVES, firstVariable, upstreamName } from "./directives";
 import type { ConfigIssue, NginxReport, TopologyEdge, TopologyEdgeType, TopologyGraph, TopologyNode } from "./types";
 

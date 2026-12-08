@@ -39,6 +39,7 @@ export function normalizeUri(path: string, args: string, mergeSlashes: boolean):
   if (decoded !== path) {
     notes.push({ key: "request.note.decoded", params: { from: path, to: decoded } });
   }
+  // eslint-disable-next-line no-control-regex -- detecting control characters is the point
   if (/[\u0000-\u001f\u007f]/.test(decoded)) {
     return { uri: decoded, args, changed: true, rejected: { key: "request.rejected.controlCharacter" }, notes };
   }

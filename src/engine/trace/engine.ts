@@ -2,7 +2,7 @@ import type { Message } from "../../i18n/types";
 import { childDirectives } from "../ast";
 import { edgeId, entryNodeId, locationNodeId, serverNodeId } from "../ids";
 import type { ConfigModel, ListenModel, LocationModel, ServerModel } from "../model";
-import type { Confidence, RouteOutcome, RouteRequest, RouteStep, RouteTrace, ServerSelection } from "../types";
+import type { Confidence, RouteOutcome, RouteRequest, RouteStep, RouteTrace } from "../types";
 import { applyErrorPage, configChain, resolveContent } from "./content";
 import { normalizeUri } from "./normalize";
 import { runRewrite, type RewriteRun } from "./rewrite";
