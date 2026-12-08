@@ -1,6 +1,6 @@
 # Nginx UI Topology
 
-> Upload `nginx -T` output, inspect the parsed configuration, and explore an animated routing topology in the browser.
+> Paste an nginx configuration and a request, and see exactly how nginx would route it — step by step, in your browser, with nothing leaving your machine.
 
 [中文文档](README.md)
 
@@ -12,124 +12,106 @@
 ![Local First](https://img.shields.io/badge/Privacy-local--first-22c55e)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
-Nginx UI Topology is a local-first web tool for visualizing nginx routing behavior. Paste or upload the output from `nginx -T`, then inspect servers, locations, upstreams, targets, variables, and request flow from an interactive topology canvas.
+Nginx UI Topology is a local-first web tool for understanding nginx routing behavior. Paste or upload `nginx -T` output, and it builds an interactive topology of entries, servers, routes, upstreams, variables, and backend targets. Paste any request — `https://example.com/api/users?id=7` or just `/health` — and it traces that request through the configuration phase by phase: which `server` matched and why, which `location` won, what the rewrites did, and exactly what the backend receives.
 
 ## Beta status
 
-The current release is `v0.1.0-beta.2`. The first release targets current desktop Chrome, Firefox, and Safari versions. Its output is explainable static inference over the documented nginx subset, not an exact nginx runtime emulator.
+The current line is `v0.2.0-beta.1`. It targets current desktop Chrome, Firefox, and Safari. Output is explainable static inference over a documented nginx subset — semantics were verified against the nginx 1.27 source where behavior matters (server-name precedence, location matching, `proxy_pass` URI rules, `try_files`, error pages, `limit_except`) — but it is not an nginx runtime emulator.
 
 ## Screenshots
 
 ### Dark Mode
 
-![Nginx UI dark mode topology](src/image/black.png)
+![Nginx UI dark mode: traced request through a reverse proxy configuration](src/image/black.png)
 
 ### Light Mode
 
-![Nginx UI light mode topology](src/image/white.png)
+![Nginx UI light mode: traced request through a reverse proxy configuration](src/image/white.png)
 
-## Features
+## What it does
 
-- Upload or edit `nginx -T` output directly in the browser.
-- Syntax-highlighted nginx configuration editor with live topology updates.
-- Interactive React Flow canvas with zoom, pan, minimap, fit view, and layout rotation.
-- Visual nodes for entries, servers, routes, upstreams, dynamic variables, and backend targets.
-- Animated data-flow edges with selection highlighting and unrelated-node dimming.
-- Drag nodes to rearrange the topology with smooth lerp-based following.
-- Configuration analysis that detects common issues and misconfigurations.
-- Request route simulation: enter host, path, scheme, and port, then enable live simulation to statically preview the likely server, location, and backend path.
-- Location precedence display for exact, priority-prefix, regex, and normal-prefix matches.
-- Details panel for selected nodes and edges, including source directives and line information.
-- Export topology as PNG or JSON.
-- Bilingual interface: English and Chinese.
-- Local-first processing: configuration content is not uploaded to a server.
+- **Request tracing, not form-filling.** One input takes any request: full URL, `host:port/path`, or a bare path. The workspace prefills the first configured route and traces it live as you edit — no host/path/scheme form to fill.
+- **Step-by-step traces with evidence.** Every step cites the configuration line it comes from, states _why_ the server or location matched, and shows the request as the backend receives it. Confidence is stated per trace (`high` / `medium` / `low`), with alternative outcomes for `if` blocks and filesystem assumptions, and explicit limitations instead of guesses.
+- **A real matching engine.** Exact → longest-prefix (`^~` aware) → first-regex-per-level location precedence, server-name order (exact → leading wildcard → trailing wildcard → regex), prefix-vs-URI `proxy_pass` replacement rules, URI change caps, `error_page` interaction with `return` — the rules that decide where a request actually goes.
+- **PCRE honesty.** Regexes are translated from PCRE to JavaScript where the translation is sound. A pattern the engine cannot evaluate is reported as _unknown_, never silently treated as "no match". Patterns with catastrophic backtracking potential are flagged.
+- **~40 configuration checks.** Parse errors and semantic checks (empty upstreams, TLS gaps, duplicate listeners, unreachable locations, risky `proxy_pass` URI forms, embedded credentials…) appear in one list with severity filters. Clicking an issue jumps to its line, highlights the route on the canvas, and explains the trace connection.
+- **A topology worth reading.** React Flow canvas with lanes, zoom, minimap, drag-to-rearrange, layout rotation, search with match highlighting, and automatic dimming of everything off the traced route.
+- **Exports you control.** PNG of the canvas; JSON (`schemaVersion: 2`) where source directives and the current trace are opt-in. A credential scan warns before anything with an embedded secret is written out.
+- **Guided tour and bilingual UI.** The tour auto-starts on a first visit and replays from the toolbar. The interface ships in English and Chinese.
 
-## Configuration Analysis
+## Keyboard
 
-The built-in analyzer inspects the parsed AST and reports issues in real time. Issues are displayed in the left panel, sorted by severity (`error` > `warning` > `info`), with the source line number and a one-click jump to the editor.
+| Key       | Action                                 |
+| --------- | -------------------------------------- |
+| `/`       | Focus topology search                  |
+| `r`       | Focus the request bar                  |
+| `f`       | Fit the topology to the view           |
+| `[` / `]` | Cycle through configuration issues     |
+| `?`       | Show the shortcut list                 |
+| `Esc`     | Clear the selection / dismiss the tour |
 
-### Detected checks
-
-| Severity | Check | Description |
-|----------|-------|-------------|
-| Warning | Empty upstream | An `upstream` block has no `server` directives. |
-| Warning | Missing `listen` | A `server` block has no `listen` directive. |
-| Warning | Duplicate `listen` | Two `listen` directives in the same `server` share the same address and port. |
-| Warning | Undefined upstream | A `proxy_pass` (or `fastcgi_pass`, `grpc_pass`, etc.) references an upstream name that is never defined. |
-| Warning | Duplicate upstream name | Multiple `upstream` blocks share the same name. |
-| Warning | Duplicate backend | The same backend target is repeated inside one `upstream`. |
-| Warning | Incomplete TLS configuration | For example, `listen 443` without `ssl`, or an SSL-enabled server without `ssl_certificate`. |
-| Warning | Duplicate `server_name` | The same `server_name` appears more than once in the same listen scope. |
-| Info | Missing `server_name` | An HTTP `server` block has no `server_name` directive. |
-| Info | `if` directive usage | A `server` or `location` block contains an `if` directive, which is a known source of unexpected behavior. |
-| Info | No terminal route | A `location` block has no `proxy_pass`, `return`, `try_files`, or similar directive that determines the response. |
-| Info | `proxy_pass` URI risk | A prefix `location` proxies to a `proxy_pass` target with a URI, prompting review of nginx URI replacement behavior. |
-
-## Quick Start
+## Quick start
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open the local development URL printed by Vite, usually:
-
-```text
-http://localhost:5173/
-```
+Then open the printed local address — usually <http://localhost:5173/>.
 
 ## Usage
 
-1. Run `nginx -T` on a machine with nginx installed.
-2. Upload the generated output or paste it into the left configuration editor.
-3. Review configuration issues in the issues panel. Click an issue to jump to the source line.
-4. Use search to find server names, upstreams, backends, or directives.
-5. Use request route simulation to enter host, path, scheme, and port, then enable live simulation to inspect the statically inferred route.
-6. Click nodes or edges to inspect details.
-7. Drag nodes to rearrange the topology layout.
-8. Use **Rotate layout** to switch between left-to-right and top-to-bottom topology layouts.
-9. Export the result as PNG or JSON when needed.
+1. Run `nginx -T` on a machine that runs nginx.
+2. Upload the output or paste it into the left editor. Four built-in examples (reverse proxy, SPA + PHP, microservices, deliberately broken) show the tool working end to end.
+3. Trace requests from the request bar above the canvas — live tracing follows your edits as you type.
+4. Click issues to jump to the source line; click nodes, edges, or trace steps to see the evidence behind them.
+5. Search for servers, upstreams, backends, or directives; drag nodes to rearrange; rotate the layout when it suits the graph.
+6. Export a PNG or JSON when you need to share or file the result.
 
-## Supported Nginx Concepts
+## Supported nginx concepts
 
-The parser builds a lightweight AST from nginx-style blocks and directives, then derives a topology model from common routing primitives:
+The parser builds a lightweight AST from nginx-style blocks and directives, and the engine infers routing from the common primitives:
 
 - `http`, `server`, `location`, `upstream`, `stream`, and `map`
-- `listen`, `server_name`, and upstream `server`
+- `listen`, `server_name`, and upstream `server` entries
 - `proxy_pass`, `fastcgi_pass`, `grpc_pass`, `uwsgi_pass`, `scgi_pass`, and `memcached_pass`
 - `rewrite`, `return`, and `try_files`
-- Dynamic targets such as `proxy_pass http://$backend`
+- dynamic targets such as `proxy_pass http://$backend`
 
-Complex runtime behavior such as Lua, njs, deeply dynamic variables, and full nginx location precedence simulation is represented visually where possible, but is not treated as an exact nginx runtime emulator.
+Lua, njs, third-party modules, and deeply dynamic behavior are not emulated; where they make a conclusion unknowable, the trace says so rather than guessing.
+
+## How it compares
+
+- **`curl` + `grep`:** tells you what _one_ request did on _one_ running system. ngui shows the whole routing space offline, including the requests you have not sent yet, and cites its evidence line by line.
+- **[Gixy](https://github.com/yzh2104/gixy):** excellent static misconfiguration analysis — ngui adds the request-phase trace, the topology, and the browser-local workflow. The two are complementary; ngui's check list intentionally covers overlapping ground.
+- **[nginxconfig.io](https://www.nginxconfig.io/):** generates config from answers. ngui goes the other direction: it explains configuration you already run.
 
 ## Scripts
 
 ```bash
-npm run dev      # start the Vite dev server
-npm run build    # type-check and build for production
-npm test         # run Vitest tests
-npm run preview  # preview the production build
+npm run dev      # Vite dev server
+npm run build    # typecheck + production build (ships a no-network CSP)
+npm test         # Vitest unit suite (engine, workspace, i18n parity)
+npm run test:e2e # Playwright across Chromium, Firefox, WebKit
+npm run check    # typecheck + lint + format check + unit tests
 ```
 
-## Tech Stack
+## Technical stack
 
-- React + TypeScript
-- Vite
-- React Flow
-- Lucide React icons
-- html-to-image
-- Vitest
+React + TypeScript, Vite, React Flow, driver.js, html-to-image, Lucide icons, Vitest, Playwright, ESLint + Prettier.
 
-## Privacy
+## Privacy and security
 
-All parsing and rendering happens in the browser. The app has no backend service, telemetry, or configuration persistence; only theme and language preferences may be stored in the browser. JSON exports include `schemaVersion: 1` and may contain hostnames, paths, and backend addresses, so review them before sharing.
+All parsing, analysis, and rendering happen in the browser. There is no backend, no telemetry, and configuration text is never stored — only theme and language preferences touch browser storage. The production build ships a strict Content-Security-Policy (`default-src 'none'`, `connect-src 'none'`, scripts and workers `'self'`), so even a compromised dependency could not send your configuration anywhere. The request trace runs in a Web Worker with a hard timeout, so a pathological regex can delay one trace without freezing the interface.
+
+JSON exports include `schemaVersion: 2` and may contain hostnames, paths, and backend addresses — and the source directives, only if you opt in. Review before sharing.
 
 ## Release and feedback
 
 - [Changelog](CHANGELOG.md)
-- [Security policy](SECURITY.md)
-- [Contributing guide](CONTRIBUTING.md)
-- Report issues through [GitHub Issues](https://github.com/fishandsheep/ngui/issues); do not submit unsanitized production configurations.
+- [Security reporting](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
+- Please report issues through [GitHub Issues](https://github.com/fishandsheep/ngui/issues); do not attach unsanitized production configurations.
 
 ## License
 

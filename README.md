@@ -1,6 +1,6 @@
 # Nginx UI Topology
 
-> 上传 `nginx -T` 输出，查看解析后的配置，在浏览器中探索带动画的路由拓扑。
+> 粘贴一份 nginx 配置和一个请求，看 nginx 会如何一步步路由它——全程在浏览器中完成，数据不出本机。
 
 [English](README-en.md)
 
@@ -12,59 +12,43 @@
 ![Local First](https://img.shields.io/badge/Privacy-local--first-22c55e)
 ![License](https://img.shields.io/badge/License-Apache--2.0-blue)
 
-Nginx UI Topology 是一个本地优先的 Web 工具，用于可视化 Nginx 路由行为。粘贴或上传 `nginx -T` 的输出，然后在交互式拓扑画布中查看服务器、location、upstream、后端目标、变量和请求流向。
+Nginx UI Topology 是一个本地优先的 Web 工具，用于理解 nginx 的路由行为。粘贴或上传 `nginx -T` 输出，它会构建一张交互式拓扑：入口、server、location、upstream、变量和后端目标。再粘贴任意请求——完整的 `https://example.com/api/users?id=7`，或者只是 `/health`——它会逐阶段追踪这个请求：哪个 `server` 命中、为什么命中，哪个 `location` 胜出，rewrite 做了什么，后端最终收到的是什么。
 
 ## Beta 状态
 
-当前发布版本为 `v0.1.0-beta.2`。首版面向桌面端最新版 Chrome、Firefox 和 Safari，输出是针对文档化 Nginx 子集的可解释静态推断，不是精确的 Nginx 运行时模拟器。
+当前版本线为 `v0.2.0-beta.1`，面向桌面端最新版 Chrome、Firefox 和 Safari。输出是针对已文档化 nginx 子集的可解释静态推断——关键语义（server_name 优先级、location 匹配、`proxy_pass` URI 规则、`try_files`、error_page、`limit_except`）均对照 nginx 1.27 源码核实——但它不是 nginx 运行时模拟器。
 
 ## 截图
 
 ### 深色模式
 
-![Nginx UI 深色模式拓扑](src/image/black.png)
+![Nginx UI 深色模式：反向代理配置中的请求追踪](src/image/black.png)
 
 ### 浅色模式
 
-![Nginx UI 浅色模式拓扑](src/image/white.png)
+![Nginx UI 浅色模式：反向代理配置中的请求追踪](src/image/white.png)
 
-## 功能
+## 它能做什么
 
-- 直接在浏览器中上传或编辑 `nginx -T` 输出。
-- 带语法高亮的 Nginx 配置编辑器，实时更新拓扑。
-- 交互式 React Flow 画布，支持缩放、平移、小地图、适配视图和布局旋转。
-- 可视化节点：入口、服务器、路由、upstream、动态变量和后端目标。
-- 带动画的数据流边线，选中时高亮，无关节点自动淡化。
-- 拖动节点重新排列拓扑，带有平滑的 lerp 跟随效果。
-- 配置分析，检测常见问题和错误配置。
-- 请求路由模拟：输入 host、path、协议和端口，开启实时模拟后静态预览可能命中的 server、location 和后端路径。
-- 功能导览：首次访问自动展示，可通过顶栏“导览”按钮随时重播。
-- Location 匹配优先级展示，区分精确匹配、优先前缀、正则和普通前缀。
-- 详情面板，展示选中节点和边线的源指令及行号信息。
-- 导出拓扑为 PNG 或 JSON。
-- 双语界面：英文和中文。
-- 本地优先处理：配置内容不会上传到服务器。
+- **请求追踪，而不是填表单。** 一个输入框接受任何形式的请求：完整 URL、`host:port/path` 或裸路径。工作区会预填第一条配置路由，并在你编辑时实时追踪——不需要再填 host、path、协议、端口表单。
+- **带证据的逐步追踪。** 每一步都标注来源配置行，说明 server 或 location *为什么*命中，并展示后端实际收到的请求。每次追踪都标注置信度（`high` / `medium` / `low`），给出 `if` 分支和文件系统假设下的其他可能结果，并以明确的局限性说明代替猜测。
+- **真正的匹配引擎。** location 优先级（精确 → 最长前缀（`^~` 语义）→ 逐级首个正则）、server_name 顺序（精确 → 前缀通配 → 后缀通配 → 正则）、前缀与带 URI 的 `proxy_pass` 替换规则、URI 改写次数上限、`error_page` 与 `return` 的交互——这些决定请求真实去向的规则都已实现。
+- **对 PCRE 诚实。** 可以安全转换的 PCRE 正则会翻译为 JavaScript 语义；引擎无法求值的模式会被报告为*未知*，绝不会静默当作"不匹配"。存在灾难性回溯风险的模式会被标记。
+- **约 40 项配置检查。** 解析错误与语义检查（空 upstream、TLS 缺失、重复监听、无处理器的 location、有风险的 `proxy_pass` URI 形式、内嵌凭据……）汇总在一个列表中，可按严重程度筛选。点击问题即跳转到对应行、在画布上高亮相关路由，并解释与追踪的关联。
+- **值得细读的拓扑。** React Flow 画布：泳道布局、缩放、小地图、拖拽重排、布局旋转、带命中高亮的搜索，以及追踪路径之外的自动淡化。
+- **可控的导出。** 画布 PNG；JSON（`schemaVersion: 2`）中源指令与当前追踪均为可选内容。写入前会扫描内嵌凭据并给出警告。
+- **引导教程与双语界面。** 教程在首次访问时自动开始，可从顶栏随时重播。界面提供中英文。
 
-## 配置分析
+## 快捷键
 
-内置分析器在解析 AST 后实时检查并报告问题。问题显示在左侧面板中，按严重程度排序（`错误` > `警告` > `提示`），附带源文件行号，点击即可跳转到编辑器对应位置。
-
-### 检测规则
-
-| 严重程度 | 检测项 | 说明 |
-|----------|--------|------|
-| 警告 | 空 upstream | `upstream` 块中没有 `server` 指令。 |
-| 警告 | 缺少 `listen` | `server` 块中没有 `listen` 指令。 |
-| 警告 | 重复 `listen` | 同一 `server` 块中有多个 `listen` 指令使用相同的地址和端口。 |
-| 警告 | 未定义的 upstream | `proxy_pass`（或 `fastcgi_pass`、`grpc_pass` 等）引用了一个从未定义的 upstream 名称。 |
-| 警告 | 重复的 upstream 名称 | 多个 `upstream` 块使用了相同的名称。 |
-| 警告 | 重复后端 | 同一 `upstream` 中重复声明相同 backend。 |
-| 警告 | TLS 配置不完整 | 例如 `listen 443` 缺少 `ssl`，或启用 SSL 但缺少 `ssl_certificate`。 |
-| 警告 | 重复 `server_name` | 同一 listen 范围内重复使用同一个 `server_name`。 |
-| 提示 | 缺少 `server_name` | HTTP `server` 块中没有 `server_name` 指令。 |
-| 提示 | 使用了 `if` 指令 | `server` 或 `location` 块中包含 `if` 指令，这是已知的意外行为来源。 |
-| 提示 | 无终止路由 | `location` 块中没有 `proxy_pass`、`return`、`try_files` 等决定响应的指令。 |
-| 提示 | `proxy_pass` URI 风险 | 前缀 `location` 转发到带 URI 的 `proxy_pass` 目标，提示检查 Nginx URI 替换行为。 |
+| 按键      | 动作                |
+| --------- | ------------------- |
+| `/`       | 聚焦拓扑搜索        |
+| `r`       | 聚焦请求栏          |
+| `f`       | 拓扑适配视图        |
+| `[` / `]` | 在配置问题之间循环  |
+| `?`       | 显示快捷键列表      |
+| `Esc`     | 清除选中 / 关闭教程 |
 
 ## 快速开始
 
@@ -73,28 +57,20 @@ npm install
 npm run dev
 ```
 
-打开 Vite 打印的本地开发地址，通常是：
-
-```text
-http://localhost:5173/
-```
+打开 Vite 打印的本地地址，通常是 <http://localhost:5173/>。
 
 ## 使用方法
 
-1. 首次打开会自动展示功能导览，可按 Esc 跳过，之后通过顶栏“导览”按钮重播。
-2. 在安装了 Nginx 的机器上运行 `nginx -T`。
-3. 上传生成的输出，或粘贴到左侧配置编辑器中。
-4. 在问题面板中查看配置问题，点击问题可跳转到源码对应行。
-5. 使用搜索查找服务器名称、upstream、后端或指令。
-6. 使用请求路由模拟输入 host、path、协议和端口，开启实时模拟后查看静态推断的命中路径。
-7. 点击节点或边线查看详情。
-8. 拖动节点重新排列拓扑布局。
-9. 使用 **旋转布局** 在从左到右和从上到下的拓扑布局之间切换。
-9. 需要时将结果导出为 PNG 或 JSON。
+1. 在运行 nginx 的机器上执行 `nginx -T`。
+2. 上传输出，或粘贴到左侧编辑器。四个内置示例（反向代理、SPA + PHP、微服务、故意写错的配置）完整演示工具的端到端能力。
+3. 在画布上方的请求栏中追踪请求——实时追踪会跟随你的编辑。
+4. 点击问题跳转到源码行；点击节点、边线或追踪步骤查看证据。
+5. 用搜索查找 server、upstream、后端或指令；拖动节点重排；需要时旋转布局。
+6. 需要分享或归档时导出 PNG 或 JSON。
 
-## 支持的 Nginx 概念
+## 支持的 nginx 概念
 
-解析器从 Nginx 风格的块和指令构建轻量级 AST，然后从常见路由原语推导出拓扑模型：
+解析器从 nginx 风格的块和指令构建轻量级 AST，引擎从常见路由原语推导路由：
 
 - `http`、`server`、`location`、`upstream`、`stream` 和 `map`
 - `listen`、`server_name` 和 upstream `server`
@@ -102,29 +78,33 @@ http://localhost:5173/
 - `rewrite`、`return` 和 `try_files`
 - 动态目标，例如 `proxy_pass http://$backend`
 
-对于 Lua、njs、深度动态变量和完整的 Nginx location 优先级模拟等复杂运行时行为，系统会在可能的情况下进行可视化表示，但不作为精确的 Nginx 运行时模拟器。
+Lua、njs、第三方模块和深度动态行为不会被模拟；当它们使结论不可知时，追踪会明确说明，而不是猜测。
+
+## 与同类工具的对比
+
+- **`curl` + `grep`：** 只能告诉你*一个*请求在*一台*运行中的机器上发生了什么。ngui 在离线状态下展示整个路由空间——包括你还没发出的请求——并逐行给出证据。
+- **[Gixy](https://github.com/yzh2104/gixy)：** 优秀的静态错误配置分析。ngui 在此之上增加了请求阶段追踪、拓扑和浏览器本地工作流，两者互补；ngui 的检查列表有意覆盖了部分重叠领域。
+- **[nginxconfig.io](https://www.nginxconfig.io/)：** 从答案生成配置。ngui 方向相反：解释你已经在跑的配置。
 
 ## 脚本命令
 
 ```bash
-npm run dev      # 启动 Vite 开发服务器
-npm run build    # 类型检查并构建生产版本
-npm test         # 运行 Vitest 测试
-npm run preview  # 预览生产构建
+npm run dev      # Vite 开发服务器
+npm run build    # 类型检查 + 生产构建（内置禁网 CSP）
+npm test         # Vitest 单元测试（引擎、工作区、i18n 一致性）
+npm run test:e2e # Playwright 覆盖 Chromium、Firefox、WebKit
+npm run check    # 类型检查 + lint + 格式检查 + 单元测试
 ```
 
 ## 技术栈
 
-- React + TypeScript
-- Vite
-- React Flow
-- Lucide React 图标
-- html-to-image
-- Vitest
+React + TypeScript、Vite、React Flow、driver.js、html-to-image、Lucide 图标、Vitest、Playwright、ESLint + Prettier。
 
-## 隐私
+## 隐私与安全
 
-所有解析和渲染均在浏览器中完成。应用不需要后端服务，不使用遥测，也不会上传或持久化 Nginx 配置内容；仅主题和语言偏好会保存在浏览器中。JSON 导出包含 `schemaVersion: 1`，并可能包含主机名、路径和后端地址，分享前请先检查内容。
+所有解析、分析与渲染均在浏览器中完成。没有后端服务，没有遥测，配置内容不会被存储——只有主题和语言偏好会写入浏览器存储。生产构建内置严格的 Content-Security-Policy（`default-src 'none'`、`connect-src 'none'`、脚本与 worker 限 `'self'`），即使某个依赖被投毒，也无法把你的配置发往任何地方。请求追踪运行在带硬超时的 Web Worker 中，病态正则最多拖延一次追踪，不会冻结界面。
+
+JSON 导出包含 `schemaVersion: 2`，可能包含主机名、路径和后端地址——源指令仅在显式选择后才会包含。分享前请先检查内容。
 
 ## 发布与反馈
 

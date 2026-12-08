@@ -194,8 +194,8 @@ components:
 ### Issues Panel
 
 - **Role:** 左侧问题区是“解析错误 + 配置建议”的统一入口，不是装饰性提示。
-- **Density:** 最多优先显示 5 条高价值问题；排序固定为 `error > warning > info`。
-- **Formatting:** 每条使用 `"[Severity] L{line}: message"` 的稳定结构，建议文本单独换行，不嵌套复杂视觉层次。
+- **Density:** 全量展示当前作用域（追踪路由 / 全部配置）内的问题，配合严重程度筛选 chips；不再设“最多 5 条”上限——隐藏已知问题会侵蚀信任。排序固定为 `error > warning > info`，再按行号。
+- **Formatting:** 每条使用严重程度徽标 + 源码位置 chip 的稳定结构，建议文本单独换行，不嵌套复杂视觉层次。
 - **Semantics:** `error` 代表解析或结构级阻断，`warning` 代表高价值风险，`info` 代表保守建议。颜色只辅助，不替代文案。
 
 ### Topology Node
