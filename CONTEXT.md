@@ -13,8 +13,12 @@ A visual representation of entry points, servers, routes, upstream groups, backe
 _Avoid_: Runtime request trace, guaranteed execution graph
 
 **Route candidate**:
-A possible request path identified from the snapshot for a supplied host, path, protocol, and port.
+A possible request path identified from the snapshot for a supplied request.
 _Avoid_: Actual route, guaranteed route
+
+**Request trace**:
+The phase-by-phase, evidence-cited inference of how the configuration handles one request: which server and location matched and why, what the rewrites did, and what the backend receives. Carries a stated confidence, alternative outcomes for assumptions, and explicit limitations.
+_Avoid_: Runtime execution log, guaranteed behavior
 
 **Static inference**:
 An explainable conclusion derived from configuration text without executing Nginx or its modules.
