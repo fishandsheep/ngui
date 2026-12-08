@@ -95,7 +95,7 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
 
   attachServerHighlight(serverStep, selection.server, request.port);
 
-  const initial = createWorld(model, request, normalized.uri, normalized.args, selection);
+  const initial = createWorld(model, request, normalized.uri, normalized.args, selection, requestStep);
   if (model.incomplete) initial.limitations.push({ key: "trace.limit.incomplete" });
   const queue: Fork[] = [];
   const worlds: World[] = [initial];
@@ -214,7 +214,7 @@ function buildServerStep(selection: ServerMatch, request: RouteRequest, listener
   };
 }
 
-function createWorld(model: ConfigModel, request: RouteRequest, uri: string, args: string, selection: ServerMatch): World {
+function createWorld(model: ConfigModel, request: RouteRequest, uri: string, args: string, selection: ServerMatch, requestStep: RouteStep): World {
   const scope: VariableScope = {
     request: {
       scheme: request.scheme,
@@ -244,7 +244,6 @@ function createWorld(model: ConfigModel, request: RouteRequest, uri: string, arg
     uriChanges: 0,
     forksLeft: 3,
     path: [],
-    steps: [],
     assumptions: [],
     limitations: [],
     confidence: selection.unevaluable.length > 0 ? "low" : "high",
@@ -254,7 +253,8 @@ function createWorld(model: ConfigModel, request: RouteRequest, uri: string, arg
     assumedFilesystem: false,
     collapsing: false,
     inErrorPage: false,
-    hasCustomBody: false
+    hasCustomBody: false,
+    steps: [requestStep]
   };
 }
 

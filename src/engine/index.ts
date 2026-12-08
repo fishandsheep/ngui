@@ -35,6 +35,7 @@ export { parseNginxConfig } from "./ast";
 export { traceRequest } from "./trace/engine";
 export { compileRegex, translatePcre, detectRiskyRegex } from "./regex";
 export { createDefaultRequest, defaultPort, formatRequestUrl, mergeRequest, parseRequestUrl } from "./trace/request";
+export { suggestRequests } from "./suggest";
 
 export * from "./types";
 export type { ParsedSource, ParseError, NginxBlock, NginxDirective, NginxNode, SourceLocation, SourceFile, NginxDiagnostic } from "./ast";

@@ -216,5 +216,6 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.tryFiles.assumeMissing": "假设被探测的路径都不存在。",
   "trace.tryFiles.assumeExists": "假设某个被探测的路径存在。",
   "trace.summary.listing": "{request} → {where} 提供目录列表",
-  "trace.summary.errorPage": "{request} → {where} 返回 {status}，由 {file} 应答"
+  "trace.summary.errorPage": "{request} → {where} 返回 {status}，由 {file} 应答",
+  "request.rejected.tooLong": "The request line exceeds 8 KiB; nginx answers 400 before routing."
 };

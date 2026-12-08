@@ -375,6 +375,7 @@ function tokenize(source: string) {
     const startIndex = index;
     let value = "";
     let quote: string | null = null;
+    let quoted = false;
     let unclosed = false;
 
     while (index < source.length) {
@@ -403,6 +404,8 @@ function tokenize(source: string) {
       }
 
       if (current === "'" || current === '"') {
+        // nginx allows empty quoted strings, for example `''` as a map key.
+        quoted = true;
         quote = current;
         advance(current);
         continue;
@@ -417,7 +420,7 @@ function tokenize(source: string) {
     if (quote) unclosed = true;
     if (unclosed) errors.push({ code: "parse.unclosedQuote", params: { quote: quote ?? "" }, loc: loc(startLine, startColumn) });
 
-    if (value) tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
+    if (value || quoted) tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
   }
 
   return { tokens, errors, diagnostics, files };
