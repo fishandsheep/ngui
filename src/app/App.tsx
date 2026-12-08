@@ -74,10 +74,15 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
   );
 
   useEffect(() => {
+    // StrictMode runs mount/cleanup twice: the flag must reset with the timer,
+    // or the second mount sees a "started" tour that never actually starts.
     if (tourStarted.current || tourDone) return;
     tourStarted.current = true;
     const timer = window.setTimeout(() => void startTour(), 400);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      tourStarted.current = false;
+    };
     // The tour runs once per fresh visit, intentionally ignoring later dependency changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

@@ -47,6 +47,9 @@ export function useWorkspace(): Workspace {
       setTrace(undefined);
       return;
     }
+    // While typing, the debounced request lags the live one by ~120 ms;
+    // tracing the stale value would flash the wrong route, so wait for it.
+    if (debouncedRequest !== state.request) return;
     let cancelled = false;
     void traceRequestSafe(debouncedConfig, debouncedRequest, () => traceRequest(analysis.model, debouncedRequest)).then((result) => {
       if (!cancelled) setTrace(result.trace);
@@ -54,7 +57,7 @@ export function useWorkspace(): Workspace {
     return () => {
       cancelled = true;
     };
-  }, [analysis, debouncedConfig, debouncedRequest, state.live, state.requestTouched]);
+  }, [analysis, debouncedConfig, debouncedRequest, state.live, state.request, state.requestTouched]);
 
   // Until the user types their own request, the first configured route is traced.
   const appliedInitial = useRef("");
