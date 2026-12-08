@@ -105,7 +105,7 @@ function parseAuthority(authority: string): { host: string; port?: number } | nu
   const match = /^([^:/]+)(?::(\d+))?$/.exec(authority);
   if (!match) return null;
   const host = match[1].toLowerCase().replace(/\.$/, "");
-  if (!/^[a-z0-9._*\-]+$/.test(host)) return null;
+  if (!/^[a-z0-9._*-]+$/.test(host)) return null;
   const port = validatePort(match[2]);
   if (port === false) return null;
   return { host, port };

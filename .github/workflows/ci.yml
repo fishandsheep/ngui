@@ -7,6 +7,14 @@ on:
       - "release/**"
   pull_request:
 
+permissions:
+  contents: read
+
+# Superseded runs are cancelled on every branch except the default one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 jobs:
   quality:
     uses: ./.github/workflows/quality.yml
