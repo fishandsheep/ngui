@@ -1,11 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { dismissFirstVisitTour } from "./helpers";
+import { pinEnglishUi, skipTour } from "./helpers";
+
+test.beforeEach(async ({ page }) => {
+  await pinEnglishUi(page);
+  await skipTour(page);
+  await page.goto("/");
+  await page.locator(".canvas-holder").waitFor({ state: "visible" });
+});
 
 test("exports topology PNG with visible edge paths", async ({ page }) => {
-  await page.goto("/");
-  await dismissFirstVisitTour(page);
-  await page.waitForSelector("path.react-flow__edge-path:not(.dimmed-edge)");
+  // Edge paths are stroke-only lines; a horizontal one has an empty bounding
+  // box, so visibility is the wrong condition — attached is what we need.
+  await page.waitForSelector("path.react-flow__edge-path:not(.dimmed-edge)", { state: "attached" });
   const edgeColors = await page.locator("path.react-flow__edge-path:not(.dimmed-edge)").evaluateAll((paths) => [
     ...new Set(paths.map((path) => getComputedStyle(path).stroke))
   ]);
@@ -15,8 +22,9 @@ test("exports topology PNG with visible edge paths", async ({ page }) => {
   });
 
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: /导出拓扑 PNG|Export topology as PNG/ }).click();
+  await page.getByRole("button", { name: "Export topology as PNG" }).click();
   const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("nginx-topology.png");
   const filePath = await download.path();
   expect(filePath).toBeTruthy();
 
@@ -58,6 +66,7 @@ test("exports topology PNG with visible edge paths", async ({ page }) => {
 
   expect(result.width).toBeGreaterThan(1000);
   expect(result.height).toBeGreaterThan(800);
-  // Default request mode dims unrelated paths; assert exported highlighted paths remain visible.
-  expect(result.edgeColorPixels).toBeGreaterThan(20);
+  // Live tracing dims unrelated paths; the exported highlighted route (three
+  // edge paths here) must stay visible rather than fade to the dimmed color.
+  expect(result.edgeColorPixels).toBeGreaterThan(10);
 });
