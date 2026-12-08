@@ -48,11 +48,13 @@ describe("workspace", () => {
     const input = await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
     await waitFor(() => expect(input).toHaveValue("https://example.com/api/"), { timeout: 4000 });
 
+    // Wait for the settled trace, not just any non-idle one: the debounced
+    // request needs a beat to catch up with the prefilled suggestion.
     const result = await screen.findByRole("region", { name: "Route result" }, { timeout: 6000 });
-    await waitFor(() => expect(result.className).not.toContain("route-result--idle"), { timeout: 4000 });
+    await waitFor(() => expect(result).toHaveTextContent(/api_pool/), { timeout: 4000 });
     expect(result).toHaveTextContent("Confidence:");
-    expect(result).toHaveTextContent("static file /var/www/html/index.html");
-  });
+    expect(result).toHaveTextContent("location /api/");
+  }, 15000);
 
   it("keeps the host when only a path is typed and rejects nonsense", async () => {
     const { container } = render(<AppRoot />);
@@ -118,7 +120,9 @@ describe("workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "切换到中文" }));
     expect(document.documentElement.lang).toBe("zh-CN");
 
-    fireEvent.click(screen.getByRole("button", { name: "切换到中文" }));
+    // Each toolbar offers the reverse action in the current language, as the
+    // en toolbar itself offers 切换到中文.
+    fireEvent.click(screen.getByRole("button", { name: "Switch to English" }));
     expect(document.documentElement.lang).toBe("en");
   });
 
