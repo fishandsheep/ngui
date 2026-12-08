@@ -1,0 +1,80 @@
+/* Design tokens. One sans-serif family, a fixed type scale, and two themes
+   driven by [data-theme] on <html> (see app/preferences.ts). */
+
+:root {
+  --fs-meta: 11px;
+  --fs-code: 12px;
+  --fs-body: 13px;
+  --fs-control: calc(var(--fs-body) - 1px);
+  --fs-card: calc(var(--fs-body) - 1px);
+  --fs-card-title: var(--fs-body);
+  --fs-section: 15px;
+  --fs-page: 18px;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: var(--fs-body);
+  font-weight: 400;
+  font-style: normal;
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  --bg: #0b1020;
+  --panel: #101827;
+  --panel-2: #151f32;
+  --line: #26344e;
+  --muted: #8ea0bc;
+  --text: #e7edf7;
+  --button: #121c2d;
+  --canvas-dot: #25334a;
+  --accent: #49d6a6;
+  --accent-2: #5ea2ff;
+  --warn: #f7bd5c;
+  --danger: #ff7b7b;
+  --node-entry: #49d6a6;
+  --node-server: #5ea2ff;
+  --node-route: #e066ff;
+  --node-upstream: #5ea2ff;
+  --node-target: #f7bd5c;
+  --node-variable: #ff8f70;
+  --syntax-comment: #6c7f9c;
+  --syntax-block: #5ea2ff;
+  --syntax-directive: #49d6a6;
+  --syntax-variable: #f7bd5c;
+  --syntax-target: #ff8f70;
+  --syntax-punct: #9aa9c0;
+  --edge-default: #6f83a6;
+  --edge-rewrite: #e066ff;
+  --edge-dimmed: #566277;
+}
+
+:root[data-theme="light"] {
+  --bg: #f7f8fb;
+  --panel: #ffffff;
+  --panel-2: #f0f3f8;
+  --line: #d8e0ec;
+  --muted: #65758c;
+  --text: #172033;
+  --button: #ffffff;
+  --canvas-dot: #cfd8e5;
+  --accent: #138a68;
+  --accent-2: #2368d4;
+  --warn: #a66104;
+  --danger: #b82e39;
+  --node-entry: #087052;
+  --node-server: #1859a9;
+  --node-route: #7a3fa0;
+  --node-upstream: #1859a9;
+  --node-target: #805000;
+  --node-variable: #9d351f;
+  --syntax-comment: #53657f;
+  --syntax-block: #1859a9;
+  --syntax-directive: #087052;
+  --syntax-variable: #805000;
+  --syntax-target: #9d351f;
+  --syntax-punct: #495970;
+  --edge-default: #526783;
+  --edge-rewrite: #7a3fa0;
+  --edge-dimmed: #748196;
+  color-scheme: light;
+}

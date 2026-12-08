@@ -1,0 +1,21 @@
+@import "./tokens.css";
+@import "./base.css";
+@import "./layout.css";
+@import "./panels.css";
+@import "./editor.css";
+@import "./canvas.css";
+@import "./request.css";
+@import "./result.css";
+@import "./dialogs.css";
+@import "./tour.css";
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

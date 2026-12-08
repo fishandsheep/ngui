@@ -10,7 +10,7 @@ export interface CodeEditorHandle {
   focusLine: (line: number) => void;
 }
 
-const blockKeywords = new Set(["http", "server", "location", "upstream", "stream", "map", "events"]);
+const blockKeywords = new Set(["http", "server", "location", "upstream", "stream", "map", "events", "if", "types"]);
 const directiveKeywords = new Set([
   "listen",
   "server_name",
@@ -18,21 +18,27 @@ const directiveKeywords = new Set([
   "fastcgi_pass",
   "grpc_pass",
   "uwsgi_pass",
+  "scgi_pass",
+  "memcached_pass",
   "rewrite",
   "return",
   "try_files",
+  "error_page",
   "include",
   "ssl_certificate",
-  "ssl_certificate_key"
+  "ssl_certificate_key",
+  "proxy_set_header",
+  "fastcgi_param",
+  "root",
+  "alias",
+  "index",
+  "resolver"
 ]);
 
 const highlightDurationMs = 1400;
 const fallbackLineHeight = 20;
 
-export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
-  { value, onChange, label = "Nginx configuration" },
-  ref
-) {
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor({ value, onChange, label = "Nginx configuration" }, ref) {
   const editorId = useId();
   const gutterRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
@@ -44,47 +50,47 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 
   useEffect(() => {
     return () => {
-      if (clearHighlightTimeoutRef.current !== null) {
-        window.clearTimeout(clearHighlightTimeoutRef.current);
-      }
+      if (clearHighlightTimeoutRef.current !== null) window.clearTimeout(clearHighlightTimeoutRef.current);
     };
   }, []);
 
-  useImperativeHandle(ref, () => ({
-    focusLine(line: number) {
-      const textarea = textareaRef.current;
-      const highlight = highlightRef.current;
-      if (!textarea || !highlight || !Number.isFinite(line)) return;
+  useImperativeHandle(
+    ref,
+    () => ({
+      focusLine(line: number) {
+        const textarea = textareaRef.current;
+        const highlight = highlightRef.current;
+        if (!textarea || !highlight || !Number.isFinite(line)) return;
 
-      const offsets = getLineOffsets(value, line);
-      if (!offsets) return;
+        const offsets = getLineOffsets(value, line);
+        if (!offsets) return;
 
-      textarea.focus();
-      textarea.setSelectionRange(offsets.start, offsets.end);
+        textarea.focus();
+        textarea.setSelectionRange(offsets.start, offsets.end);
 
-      const computedLineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight);
-      const lineHeight = resolveLineHeight(window.getComputedStyle(textarea), computedLineHeight);
-      const targetScrollTop = Math.max(0, (line - 1) * lineHeight - Math.max(0, textarea.clientHeight / 2 - lineHeight));
-      textarea.scrollTop = targetScrollTop;
-      if (gutterRef.current) {
-        gutterRef.current.scrollTop = targetScrollTop;
+        const style = window.getComputedStyle(textarea);
+        const lineHeight = resolveLineHeight(style);
+        const targetScrollTop = Math.max(0, (line - 1) * lineHeight - Math.max(0, textarea.clientHeight / 2 - lineHeight));
+        textarea.scrollTop = targetScrollTop;
+        if (gutterRef.current) gutterRef.current.scrollTop = targetScrollTop;
+        highlight.scrollTop = targetScrollTop;
+        highlight.scrollLeft = textarea.scrollLeft;
+
+        setActiveLine(line);
+        if (clearHighlightTimeoutRef.current !== null) window.clearTimeout(clearHighlightTimeoutRef.current);
+        clearHighlightTimeoutRef.current = window.setTimeout(() => {
+          setActiveLine((current) => (current === line ? null : current));
+        }, highlightDurationMs);
       }
-      highlight.scrollTop = targetScrollTop;
-      highlight.scrollLeft = textarea.scrollLeft;
-
-      setActiveLine(line);
-      if (clearHighlightTimeoutRef.current !== null) {
-        window.clearTimeout(clearHighlightTimeoutRef.current);
-      }
-      clearHighlightTimeoutRef.current = window.setTimeout(() => {
-        setActiveLine((current) => current === line ? null : current);
-      }, highlightDurationMs);
-    }
-  }), [value]);
+    }),
+    [value]
+  );
 
   return (
     <div className="code-editor">
-      <label className="sr-only" htmlFor={editorId}>{label}</label>
+      <label className="sr-only" htmlFor={editorId}>
+        {label}
+      </label>
       <div ref={gutterRef} className="code-gutter" aria-hidden="true">
         <div dangerouslySetInnerHTML={{ __html: lineNumbers }} />
       </div>
@@ -96,12 +102,11 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
         ref={textareaRef}
         aria-label={label}
         spellCheck={false}
+        wrap="off"
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onScroll={(event) => {
-          if (gutterRef.current) {
-            gutterRef.current.scrollTop = event.currentTarget.scrollTop;
-          }
+          if (gutterRef.current) gutterRef.current.scrollTop = event.currentTarget.scrollTop;
           if (!highlightRef.current) return;
           highlightRef.current.scrollTop = event.currentTarget.scrollTop;
           highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
@@ -112,54 +117,67 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 });
 
 function highlightNginx(input: string, activeLine: number | null) {
-  return input.split("\n").map((line, index) => {
-    const commentIndex = line.indexOf("#");
-    const code = commentIndex >= 0 ? line.slice(0, commentIndex) : line;
-    const comment = commentIndex >= 0 ? line.slice(commentIndex) : "";
-    const highlightedLine = `${highlightCode(code)}${comment ? `<span class="tok-comment">${escapeHtml(comment)}</span>` : ""}`;
-    const lineNumber = index + 1;
-    const activeClass = lineNumber === activeLine ? " code-line-active" : "";
-    return `<span class="code-line${activeClass}" data-line="${lineNumber}">${highlightedLine || "&nbsp;"}</span>`;
-  }).join("");
+  return input
+    .split("\n")
+    .map((line, index) => {
+      const commentIndex = line.indexOf("#");
+      const code = commentIndex >= 0 ? line.slice(0, commentIndex) : line;
+      const comment = commentIndex >= 0 ? line.slice(commentIndex) : "";
+      const highlightedLine = `${highlightCode(code)}${comment ? `<span class="tok-comment">${escapeHtml(comment)}</span>` : ""}`;
+      const lineNumber = index + 1;
+      const activeClass = lineNumber === activeLine ? " code-line-active" : "";
+      return `<span class="code-line${activeClass}" data-line="${lineNumber}">${highlightedLine || "&nbsp;"}</span>`;
+    })
+    .join("");
 }
 
 function buildLineNumbers(input: string, activeLine: number | null) {
-  return input.split("\n").map((_, index) => {
-    const lineNumber = index + 1;
-    const activeClass = lineNumber === activeLine ? " code-gutter-line-active" : "";
-    return `<span class="code-gutter-line${activeClass}" data-line="${lineNumber}">${lineNumber}</span>`;
-  }).join("");
+  return input
+    .split("\n")
+    .map((_, index) => {
+      const lineNumber = index + 1;
+      const activeClass = lineNumber === activeLine ? " code-gutter-line-active" : "";
+      return `<span class="code-gutter-line${activeClass}" data-line="${lineNumber}">${lineNumber}</span>`;
+    })
+    .join("");
 }
 
 function highlightCode(input: string) {
-  const tokenPattern = /(https?:\/\/[^\s;{}]+|grpc:\/\/[^\s;{}]+|unix:[^\s;{}]+|\$[a-zA-Z0-9_]+|\b[a-zA-Z_][\w]*\b|[{};])/g;
+  // nginx splits tokens on whitespace, `{`, `}`, `;` — quotes make one token.
+  const tokenPattern = /("[^"]*"|'[^']*'|https?:\/\/[^\s;{}]+|\$[a-zA-Z0-9_]+|[{};])/g;
   let result = "";
   let cursor = 0;
   for (const match of input.matchAll(tokenPattern)) {
     const token = match[0];
-    const index = match.index || 0;
-    result += escapeHtml(input.slice(cursor, index));
+    const index = match.index ?? 0;
+    result += highlightWords(input.slice(cursor, index));
     result += renderToken(token);
     cursor = index + token.length;
   }
-  result += escapeHtml(input.slice(cursor));
+  result += highlightWords(input.slice(cursor));
   return result;
 }
 
+function highlightWords(input: string) {
+  return input.replace(/[a-zA-Z_][\w]*/g, (word) => renderWord(word));
+}
+
+function renderWord(word: string) {
+  if (blockKeywords.has(word)) return `<span class="tok-block">${word}</span>`;
+  if (directiveKeywords.has(word)) return `<span class="tok-directive">${word}</span>`;
+  return word;
+}
+
 function renderToken(token: string) {
-  if (token.startsWith("$")) return `<span class="tok-variable">${escapeHtml(token)}</span>`;
-  if (/^(https?:\/\/|grpc:\/\/|unix:)/.test(token)) return `<span class="tok-target">${escapeHtml(token)}</span>`;
-  if (/^[{};]$/.test(token)) return `<span class="tok-punct">${escapeHtml(token)}</span>`;
-  if (blockKeywords.has(token)) return `<span class="tok-block">${escapeHtml(token)}</span>`;
-  if (directiveKeywords.has(token)) return `<span class="tok-directive">${escapeHtml(token)}</span>`;
-  return escapeHtml(token);
+  const escaped = escapeHtml(token);
+  if (token.startsWith("$")) return `<span class="tok-variable">${escaped}</span>`;
+  if (/^(https?:\/\/|grpc:\/\/|unix:)/.test(token) || /^["']/.test(token)) return `<span class="tok-target">${escaped}</span>`;
+  if (/^[{};]$/.test(token)) return `<span class="tok-punct">${escaped}</span>`;
+  return escaped;
 }
 
 function escapeHtml(input: string) {
-  return input
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return input.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 function getLineOffsets(value: string, line: number) {
@@ -172,21 +190,13 @@ function getLineOffsets(value: string, line: number) {
     start += lines[index - 1].length + 1;
   }
 
-  return {
-    start,
-    end: start + lines[line - 1].length
-  };
+  return { start, end: start + lines[line - 1].length };
 }
 
-function resolveLineHeight(style: CSSStyleDeclaration, parsedLineHeight: number) {
-  if (Number.isFinite(parsedLineHeight) && String(style.lineHeight).endsWith("px")) {
-    return parsedLineHeight;
-  }
-
+function resolveLineHeight(style: CSSStyleDeclaration) {
+  const lineHeight = Number.parseFloat(style.lineHeight);
+  if (Number.isFinite(lineHeight) && style.lineHeight.endsWith("px")) return lineHeight;
   const fontSize = Number.parseFloat(style.fontSize);
-  if (Number.isFinite(parsedLineHeight) && Number.isFinite(fontSize)) {
-    return parsedLineHeight * fontSize;
-  }
-
+  if (Number.isFinite(lineHeight) && Number.isFinite(fontSize)) return lineHeight * fontSize;
   return fallbackLineHeight;
 }
