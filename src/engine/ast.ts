@@ -1,0 +1,424 @@
+import type { MessageKey, MessageParams } from "../i18n/types";
+
+/**
+ * Tokenizer and parser for nginx configuration text, including the framing
+ * that `nginx -T` adds around a dumped configuration.
+ *
+ * The parser is intentionally forgiving: malformed input still yields a
+ * usable tree plus a list of parse errors, so the interface can show partial
+ * topology and explain what is broken.
+ */
+
+export interface SourceLocation {
+  /** 1-based line in the pasted text; this is what the editor jumps to. */
+  line: number;
+  /** 1-based column in the pasted text. */
+  column: number;
+  /** File the line belongs to, taken from a `# configuration file <path>:` marker. */
+  file?: string;
+  /** 1-based line inside `file`, as nginx itself reports it. */
+  fileLine?: number;
+}
+
+export interface SourceFile {
+  path: string;
+  /** Line of the `# configuration file <path>:` marker in the pasted text. */
+  markerLine: number;
+  /** First line of the file's content in the pasted text. */
+  startLine: number;
+}
+
+export type TokenType = "word" | "braceOpen" | "braceClose" | "semicolon";
+
+export interface Token {
+  type: TokenType;
+  value: string;
+  loc: SourceLocation;
+  /** Offsets into the source text, used to recover exact directive text. */
+  start: number;
+  end: number;
+}
+
+export interface NginxDirective {
+  /** Stable across edits elsewhere in the file (content addressed). */
+  id: string;
+  name: string;
+  args: string[];
+  loc: SourceLocation;
+  /** Exact source text of the directive or block header. */
+  raw: string;
+  parent?: NginxBlock;
+}
+
+export interface NginxBlock extends NginxDirective {
+  children: NginxNode[];
+  /** Location of the closing brace when the block is closed. */
+  close?: SourceLocation;
+}
+
+export type NginxNode = NginxDirective | NginxBlock;
+
+export interface ParseError {
+  code: MessageKey;
+  params?: MessageParams;
+  loc: SourceLocation;
+}
+
+export type NginxDiagnosticKind = "message" | "syntax-ok" | "test-passed" | "test-failed";
+
+export interface NginxDiagnostic {
+  kind: NginxDiagnosticKind;
+  level?: "emerg" | "alert" | "crit" | "error" | "warn" | "notice" | "info";
+  text: string;
+  file?: string;
+  fileLine?: number;
+  /** Line of the diagnostic in the pasted text. */
+  line: number;
+}
+
+export interface ParsedSource {
+  source: string;
+  root: NginxBlock;
+  errors: ParseError[];
+  /** `nginx: ...` status lines that were interleaved with the dump. */
+  diagnostics: NginxDiagnostic[];
+  files: SourceFile[];
+  /** True when parsing stopped early, e.g. on pathological nesting. */
+  truncated: boolean;
+}
+
+export const MAX_NESTING_DEPTH = 128;
+
+const FILE_MARKER = /^#\s*configuration file\s+(.+?):\s*$/;
+const NGINX_DIAGNOSTIC = /^nginx:[ \t]+(?:\[(?<level>[a-z]+)\][ \t]+)?(?<text>.*?)(?:[ \t]+in[ \t]+(?<file>\S+):(?<line>\d+))?[ \t]*$/;
+
+export function isBlock(node: NginxNode): node is NginxBlock {
+  return "children" in node;
+}
+
+export function parseNginxConfig(source: string): ParsedSource {
+  const { tokens, errors, diagnostics, files } = tokenize(source);
+  const root: NginxBlock = {
+    id: "root",
+    name: "root",
+    args: [],
+    children: [],
+    loc: { line: 1, column: 1 },
+    raw: "root"
+  };
+  const stack: NginxBlock[] = [root];
+  let truncated = false;
+  let index = 0;
+
+  while (index < tokens.length && !truncated) {
+    const token = tokens[index];
+
+    if (token.type === "semicolon") {
+      // An empty statement `;;` is legal in nginx; ignore it.
+      index += 1;
+      continue;
+    }
+
+    const statement = readStatement(tokens, index);
+    const first = statement.words[0];
+    const parent = stack[stack.length - 1];
+
+    if (!first) {
+      // Only a stray `}` can reach this point.
+      if (statement.terminator?.type === "braceClose" && stack.length > 1) {
+        const block = stack.pop();
+        if (block) block.close = statement.terminator.loc;
+      } else {
+        errors.push({ code: "parse.unexpectedClosingBrace", loc: token.loc });
+      }
+      index = Math.max(statement.nextIndex, index + 1);
+      continue;
+    }
+
+    if (statement.terminator?.type !== "braceOpen" && statement.terminator?.type !== "semicolon") {
+      // Ran into `}` or end of input where `;` or `{` was required.
+      errors.push({ code: "parse.missingTerminator", params: { directive: first.value }, loc: first.loc });
+      if (!statement.terminator) break;
+      // The `}` is left in place so the next iteration can still close its block.
+      index = statement.nextIndex;
+      continue;
+    }
+
+    const last = statement.words[statement.words.length - 1];
+    const node: NginxNode = {
+      id: "",
+      name: first.value,
+      args: statement.words.slice(1).map((word) => word.value),
+      loc: first.loc,
+      raw: source.slice(first.start, last.end),
+      parent
+    };
+
+    if (statement.terminator.type === "braceOpen") {
+      if (stack.length > MAX_NESTING_DEPTH) {
+        errors.push({ code: "parse.nestingTooDeep", params: { limit: MAX_NESTING_DEPTH }, loc: first.loc });
+        truncated = true;
+        break;
+      }
+      parent.children.push({ ...node, children: [] });
+      stack.push(parent.children[parent.children.length - 1] as NginxBlock);
+    } else {
+      parent.children.push(node);
+    }
+
+    index = statement.nextIndex;
+  }
+
+  while (stack.length > 1) {
+    const open = stack.pop();
+    if (open) errors.push({ code: "parse.unclosedBlock", params: { directive: open.name }, loc: open.loc });
+  }
+
+  assignStableIds(root);
+
+  return { source, root, errors: sortErrors(errors), diagnostics, files, truncated };
+}
+
+function sortErrors(errors: ParseError[]) {
+  return [...errors].sort((left, right) => left.loc.line - right.loc.line || left.loc.column - right.loc.column);
+}
+
+interface Statement {
+  words: Token[];
+  terminator?: Token;
+  nextIndex: number;
+}
+
+function readStatement(tokens: Token[], start: number): Statement {
+  const words: Token[] = [];
+  let index = start;
+
+  while (index < tokens.length) {
+    const token = tokens[index];
+    if (token.type === "word") {
+      words.push(token);
+      index += 1;
+      continue;
+    }
+    if (token.type === "braceOpen" || token.type === "semicolon") {
+      return { words, terminator: token, nextIndex: index + 1 };
+    }
+    // A closing brace ends the statement but is not consumed: it still closes its own block.
+    return { words, terminator: token, nextIndex: index };
+  }
+
+  return { words, nextIndex: index };
+}
+
+/**
+ * Directives are identified by what they are and where it lives, not by a
+ * running counter, so unrelated edits keep node identity (and the user's
+ * arrangement of the canvas) stable.
+ */
+function assignStableIds(root: NginxBlock) {
+  const seen = new Map<string, number>();
+
+  for (const node of walkNodes(root)) {
+    const signature = hash(`${node.loc.file ?? ""}\u0000${node.name}\u0000${node.args.join("\u0000")}`);
+    const ordinal = seen.get(signature) ?? 0;
+    seen.set(signature, ordinal + 1);
+    node.id = ordinal === 0 ? signature : `${signature}-${ordinal}`;
+  }
+}
+
+/** Iterative depth-first traversal in document order; safe for deep trees. */
+export function* walkNodes(root: NginxBlock): Generator<NginxNode, void, void> {
+  const stack: NginxNode[] = [];
+  for (let index = root.children.length - 1; index >= 0; index -= 1) stack.push(root.children[index]);
+
+  while (stack.length > 0) {
+    const node = stack.pop() as NginxNode;
+    yield node;
+    if (isBlock(node)) {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) stack.push(node.children[index]);
+    }
+  }
+}
+
+/** Nearest enclosing block with one of the given names. */
+export function nearestBlock(node: NginxNode, names: readonly string[]): NginxBlock | undefined {
+  let current = node.parent;
+  while (current) {
+    if (names.includes(current.name)) return current;
+    current = current.parent;
+  }
+  return undefined;
+}
+
+export type ServerContext = "http" | "stream";
+
+export function contextOf(block: NginxBlock): ServerContext | "mail" | "other" {
+  const context = nearestBlock(block, ["http", "stream", "mail"]);
+  return context ? (context.name as ServerContext | "mail") : "other";
+}
+
+export function childDirectives(block: NginxBlock, name: string): NginxDirective[] {
+  return block.children.filter((child): child is NginxDirective => !isBlock(child) && child.name === name);
+}
+
+export function childBlocks(block: NginxBlock, name: string): NginxBlock[] {
+  return block.children.filter((child): child is NginxBlock => isBlock(child) && child.name === name);
+}
+
+export function firstDirective(block: NginxBlock, name: string): NginxDirective | undefined {
+  return block.children.find((child): child is NginxDirective => !isBlock(child) && child.name === name);
+}
+
+/** FNV-1a, 32-bit, base36: short and collision-resistant enough for node identity. */
+export function hash(value: string): string {
+  let result = 0x811c9dc5;
+  for (let index = 0; index < value.length; index += 1) {
+    result ^= value.charCodeAt(index);
+    result = Math.imul(result, 0x01000193);
+  }
+  return (result >>> 0).toString(36);
+}
+
+function tokenize(source: string) {
+  const tokens: Token[] = [];
+  const errors: ParseError[] = [];
+  const diagnostics: NginxDiagnostic[] = [];
+  const files: SourceFile[] = [];
+  let index = 0;
+  let line = 1;
+  let column = 1;
+  let file: string | undefined;
+  let fileStartLine = 0;
+  let atLineStart = true;
+
+  const loc = (startLine = line, startColumn = column): SourceLocation => ({
+    line: startLine,
+    column: startColumn,
+    ...(file ? { file, fileLine: startLine - fileStartLine } : {})
+  });
+
+  const advance = (char: string) => {
+    index += 1;
+    if (char === "\n") {
+      line += 1;
+      column = 1;
+    } else {
+      column += 1;
+    }
+  };
+
+  while (index < source.length) {
+    const char = source[index];
+
+    if (atLineStart && source.startsWith("nginx:", index)) {
+      // Status lines such as `nginx: [emerg] ...` that terminals interleave with the dump.
+      const start = index;
+      const startLine = line;
+      while (index < source.length && source[index] !== "\n") advance(source[index]);
+      const match = source.slice(start, index).trim().match(NGINX_DIAGNOSTIC);
+      if (match?.groups) {
+        const body = match.groups.text;
+        const kind: NginxDiagnosticKind = /^the configuration file \S+ syntax is ok$/.test(body)
+          ? "syntax-ok"
+          : /^configuration file \S+ test (?:is )?successful$/.test(body)
+            ? "test-passed"
+            : /^configuration file \S+ test failed$/.test(body)
+              ? "test-failed"
+              : "message";
+        diagnostics.push({
+          kind,
+          level: match.groups.level as NginxDiagnostic["level"],
+          text: body,
+          file: match.groups.file,
+          fileLine: match.groups.line ? Number(match.groups.line) : undefined,
+          line: startLine
+        });
+      }
+      continue;
+    }
+
+    if (char === "#") {
+      const start = index;
+      const markerLine = line;
+      while (index < source.length && source[index] !== "\n") advance(source[index]);
+      const marker = source.slice(start, index).match(FILE_MARKER);
+      if (marker) {
+        file = marker[1];
+        fileStartLine = markerLine;
+        files.push({ path: file, markerLine, startLine: markerLine + 1 });
+      }
+      continue;
+    }
+
+    if (/\s/.test(char)) {
+      atLineStart = atLineStart || char === "\n";
+      advance(char);
+      continue;
+    }
+
+    atLineStart = false;
+
+    if (char === "{" || char === "}" || char === ";") {
+      tokens.push({
+        type: char === "{" ? "braceOpen" : char === "}" ? "braceClose" : "semicolon",
+        value: char,
+        loc: loc(),
+        start: index,
+        end: index + 1
+      });
+      advance(char);
+      continue;
+    }
+
+    const startLine = line;
+    const startColumn = column;
+    const startIndex = index;
+    let value = "";
+    let quote: string | null = null;
+    let unclosed = false;
+
+    while (index < source.length) {
+      const current = source[index];
+      if (quote) {
+        if (current === "\\" && index + 1 < source.length) {
+          value += current;
+          advance(current);
+          value += source[index];
+          advance(source[index]);
+          continue;
+        }
+        if (current === quote) {
+          advance(current);
+          quote = null;
+          continue;
+        }
+        if (current === "\n") {
+          // Report the problem locally instead of swallowing the rest of the file into one token.
+          unclosed = true;
+          break;
+        }
+        value += current;
+        advance(current);
+        continue;
+      }
+
+      if (current === "'" || current === '"') {
+        quote = current;
+        advance(current);
+        continue;
+      }
+
+      if (/\s/.test(current) || current === "{" || current === "}" || current === ";" || current === "#") break;
+
+      value += current;
+      advance(current);
+    }
+
+    if (quote) unclosed = true;
+    if (unclosed) errors.push({ code: "parse.unclosedQuote", params: { quote: quote ?? "" }, loc: loc(startLine, startColumn) });
+
+    if (value) tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
+  }
+
+  return { tokens, errors, diagnostics, files };
+}
