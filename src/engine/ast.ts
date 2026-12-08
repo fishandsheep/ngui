@@ -90,7 +90,8 @@ export interface ParsedSource {
 export const MAX_NESTING_DEPTH = 128;
 
 const FILE_MARKER = /^#\s*configuration file\s+(.+?):\s*$/;
-const NGINX_DIAGNOSTIC = /^nginx:[ \t]+(?:\[(?<level>[a-z]+)\][ \t]+)?(?<text>.*?)(?:[ \t]+in[ \t]+(?<file>\S+):(?<line>\d+))?[ \t]*$/;
+const NGINX_DIAGNOSTIC =
+  /^nginx:[ \t]+(?:\[(?<level>[a-z]+)\][ \t]+)?(?<text>.*?)(?:[ \t]+in[ \t]+(?<file>\S+):(?<line>\d+))?[ \t]*$/;
 
 export function isBlock(node: NginxNode): node is NginxBlock {
   return "children" in node;
@@ -418,9 +419,11 @@ function tokenize(source: string) {
     }
 
     if (quote) unclosed = true;
-    if (unclosed) errors.push({ code: "parse.unclosedQuote", params: { quote: quote ?? "" }, loc: loc(startLine, startColumn) });
+    if (unclosed)
+      errors.push({ code: "parse.unclosedQuote", params: { quote: quote ?? "" }, loc: loc(startLine, startColumn) });
 
-    if (value || quoted) tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
+    if (value || quoted)
+      tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
   }
 
   return { tokens, errors, diagnostics, files };

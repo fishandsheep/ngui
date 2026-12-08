@@ -52,14 +52,28 @@ export function selectServer(servers: ServerModel[], host: string, port: number)
         if (matched === undefined) unevaluable.push(name.name);
         if (!matched) continue;
         details.push({ key: "trace.server.regex", params: { host, name: name.name } });
-        return { server, reason: "regex", matchedName: name.name, captures: matched.captures, namedCaptures: matched.namedCaptures, unevaluable, details };
+        return {
+          server,
+          reason: "regex",
+          matchedName: name.name,
+          captures: matched.captures,
+          namedCaptures: matched.namedCaptures,
+          unevaluable,
+          details
+        };
       }
     }
   }
 
-  const flagged = servers.find((server) => server.listens.some((listen) => listen.port === port && listen.defaultServer));
+  const flagged = servers.find((server) =>
+    server.listens.some((listen) => listen.port === port && listen.defaultServer)
+  );
   const fallback = flagged ?? servers[0];
-  const reason: ServerSelectionReason = flagged ? "default-server" : servers.length === 1 ? "only-server" : "first-listed";
+  const reason: ServerSelectionReason = flagged
+    ? "default-server"
+    : servers.length === 1
+      ? "only-server"
+      : "first-listed";
   const names = fallback.names.map((name) => name.name).join(" ") || fallback.nodeId;
   details.push(
     !host
@@ -71,8 +85,21 @@ export function selectServer(servers: ServerModel[], host: string, port: number)
   return { server: fallback, reason, captures: [], namedCaptures: {}, unevaluable, details };
 }
 
-function finish(server: ServerModel, reason: ServerSelectionReason, matchedName: string, match: { captures: string[]; namedCaptures: Record<string, string> }): ServerMatch {
-  return { server, reason, matchedName, captures: match.captures, namedCaptures: match.namedCaptures, unevaluable: [], details: [] };
+function finish(
+  server: ServerModel,
+  reason: ServerSelectionReason,
+  matchedName: string,
+  match: { captures: string[]; namedCaptures: Record<string, string> }
+): ServerMatch {
+  return {
+    server,
+    reason,
+    matchedName,
+    captures: match.captures,
+    namedCaptures: match.namedCaptures,
+    unevaluable: [],
+    details: []
+  };
 }
 
 function findName(servers: ServerModel[], host: string, predicate: (name: ServerNameModel) => boolean) {
@@ -98,7 +125,9 @@ function longestWildcard(servers: ServerModel[], host: string, kind: ServerNameM
 export function wildcardMatches(name: ServerNameModel, host: string) {
   if (name.kind === "wildcard-head") {
     // `*.example.com` matches subdomains only; `.example.com` also matches the bare domain.
-    return name.name.startsWith("*.") ? host.endsWith(name.name.slice(1)) : host === name.name.slice(1) || host.endsWith(name.name);
+    return name.name.startsWith("*.")
+      ? host.endsWith(name.name.slice(1))
+      : host === name.name.slice(1) || host.endsWith(name.name);
   }
   if (name.kind === "wildcard-tail") return host.startsWith(name.name.slice(0, -1));
   return false;
@@ -139,7 +168,7 @@ function searchLevel(locations: LocationModel[], uri: string): LocationSearch {
   }
 
   // A prefix ending in `/` that proxies answers 301 for the same URI without the
-    // slash, unless a prefix location matches the URI itself.
+  // slash, unless a prefix location matches the URI itself.
   const slashRedirect = locations.find(
     (location) => isPrefix(location) && location.pattern === `${uri}/` && hasPassDirective(location)
   );
@@ -172,12 +201,22 @@ function searchLevel(locations: LocationModel[], uri: string): LocationSearch {
       const regex = matchRegex(locations, uri, details, unevaluable);
       if (regex) {
         const inner = regex.nested.length > 0 ? searchLevel(regex.nested, uri) : undefined;
-        return { status: "ok", location: inner?.location ?? regex, details: [...details, ...(inner?.details ?? [])], unevaluable };
+        return {
+          status: "ok",
+          location: inner?.location ?? regex,
+          details: [...details, ...(inner?.details ?? [])],
+          unevaluable
+        };
       }
     } else if (locations.some((location) => location.kind.startsWith("regex"))) {
       details.push({
         key: "trace.location.regexSkipped",
-        params: { patterns: locations.filter((location) => location.kind.startsWith("regex")).map((location) => location.pattern).join(" | ") }
+        params: {
+          patterns: locations
+            .filter((location) => location.kind.startsWith("regex"))
+            .map((location) => location.pattern)
+            .join(" | ")
+        }
       });
     }
 
@@ -185,9 +224,7 @@ function searchLevel(locations: LocationModel[], uri: string): LocationSearch {
   }
 
   const regex = matchRegex(locations, uri, details, unevaluable);
-  return regex
-    ? { status: "ok", location: regex, details, unevaluable }
-    : { status: "declined", details, unevaluable };
+  return regex ? { status: "ok", location: regex, details, unevaluable } : { status: "declined", details, unevaluable };
 }
 
 const isPrefix = (location: LocationModel) => location.kind === "prefix" || location.kind === "prefix-priority";
@@ -203,7 +240,9 @@ function longestPrefix(locations: LocationModel[], uri: string) {
 }
 
 function matchRegex(locations: LocationModel[], uri: string, details: Message[], unevaluable: string[]) {
-  const candidates = locations.filter((location) => location.kind.startsWith("regex")).sort((left, right) => left.regexOrder - right.regexOrder);
+  const candidates = locations
+    .filter((location) => location.kind.startsWith("regex"))
+    .sort((left, right) => left.regexOrder - right.regexOrder);
   if (candidates.length === 0) return undefined;
 
   const checked: string[] = [];
@@ -217,12 +256,16 @@ function matchRegex(locations: LocationModel[], uri: string, details: Message[],
       checked.push(location.pattern);
       continue;
     }
-    if (checked.length > 0) details.push({ key: "trace.location.regexChecked", params: { patterns: checked.join(" | ") } });
+    if (checked.length > 0)
+      details.push({ key: "trace.location.regexChecked", params: { patterns: checked.join(" | ") } });
     details.push({ key: "trace.location.regex", params: { pattern: location.pattern, modifiers: location.modifier } });
     return location;
   }
 
-  details.push({ key: "trace.location.regexNone", params: { count: checked.length, patterns: checked.slice(0, 6).join(" | ") } });
+  details.push({
+    key: "trace.location.regexNone",
+    params: { count: checked.length, patterns: checked.slice(0, 6).join(" | ") }
+  });
   return undefined;
 }
 

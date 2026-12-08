@@ -18,7 +18,16 @@ interface ExportDialogProps {
  * the current trace are opt-in, and a credential scan warns before anything
  * is written to disk.
  */
-export function ExportDialog({ open, secretWarning, includeDirectives, includeTrace, onToggleDirectives, onToggleTrace, onConfirm, onClose }: ExportDialogProps) {
+export function ExportDialog({
+  open,
+  secretWarning,
+  includeDirectives,
+  includeTrace,
+  onToggleDirectives,
+  onToggleTrace,
+  onConfirm,
+  onClose
+}: ExportDialogProps) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDialogElement>(null);
 

@@ -8,7 +8,9 @@ vi.mock("reactflow", () => ({
   ReactFlowProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   Background: () => null,
   Controls: () => <div />,
-  ControlButton: ({ children, ...props }: { children: ReactNode; title?: string; onClick?: () => void }) => <button {...props}>{children}</button>,
+  ControlButton: ({ children, ...props }: { children: ReactNode; title?: string; onClick?: () => void }) => (
+    <button {...props}>{children}</button>
+  ),
   MiniMap: () => null,
   Panel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   useReactFlow: () => ({ fitView: vi.fn() }),
@@ -26,9 +28,11 @@ vi.mock("html-to-image", () => ({ toPng: vi.fn() }));
 const settledIssues = (substring: string, timeout = 5000) =>
   waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent(substring), { timeout });
 
-const PROXY_CONFIG = "http { server { listen 80; location /api/ { proxy_pass http://payments/v1/; } } upstream payments { server 10.0.0.5:8080; } }";
+const PROXY_CONFIG =
+  "http { server { listen 80; location /api/ { proxy_pass http://payments/v1/; } } upstream payments { server 10.0.0.5:8080; } }";
 const NO_HANDLER_CONFIG = "http { server { listen 80; location /x { add_header A b; } } upstream u {} }";
-const CREDENTIAL_CONFIG = 'http { server { listen 80; location / { proxy_pass http://up; proxy_set_header Authorization "Bearer eyJhbGciOiJub25lIjoxfQ"; } } upstream up { server 127.0.0.1:80; } }';
+const CREDENTIAL_CONFIG =
+  'http { server { listen 80; location / { proxy_pass http://up; proxy_set_header Authorization "Bearer eyJhbGciOiJub25lIjoxfQ"; } } upstream up { server 127.0.0.1:80; } }';
 
 describe("workspace", () => {
   beforeEach(() => {
@@ -103,7 +107,9 @@ describe("workspace", () => {
 
     // No errors in this configuration: the error filter empties the list.
     fireEvent.click(screen.getByRole("button", { name: "Errors: 0" }));
-    await waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent("No issues found"), { timeout: 4000 });
+    await waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent("No issues found"), {
+      timeout: 4000
+    });
     expect(document.querySelector(".issues")).not.toHaveTextContent("has no handler");
 
     // Warnings survive the warning filter; hints do not.

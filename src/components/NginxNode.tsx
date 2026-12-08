@@ -43,7 +43,11 @@ export function NginxNode({ data, selected }: NodeProps<FlowData>) {
       className={`nginx-node ${node.type} ${selected ? "selected" : ""} ${data.matches ? "matches" : ""} ${data.related ? "related" : ""} ${data.dimmed ? "dimmed" : ""}`}
       aria-label={`${t(kind)} ${node.label}`}
     >
-      <Handle id={vertical ? "target-top" : "target-left"} type="target" position={vertical ? Position.Top : Position.Left} />
+      <Handle
+        id={vertical ? "target-top" : "target-left"}
+        type="target"
+        position={vertical ? Position.Top : Position.Left}
+      />
       <div className="node-topline">
         <span className="node-icon" aria-hidden="true">
           <Icon size={15} />
@@ -53,7 +57,13 @@ export function NginxNode({ data, selected }: NodeProps<FlowData>) {
       </div>
       <div className="node-label">{node.label}</div>
       {node.subtitle ? <div className="node-subtitle">{node.subtitle}</div> : null}
-      {node.type !== "target" ? <Handle id={vertical ? "source-bottom" : "source-right"} type="source" position={vertical ? Position.Bottom : Position.Right} /> : null}
+      {node.type !== "target" ? (
+        <Handle
+          id={vertical ? "source-bottom" : "source-right"}
+          type="source"
+          position={vertical ? Position.Bottom : Position.Right}
+        />
+      ) : null}
     </div>
   );
 }

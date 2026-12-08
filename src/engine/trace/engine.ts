@@ -61,13 +61,21 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
   };
 
   if (normalized.rejected) {
-    return simpleTrace("invalid-request", { kind: "rejected", status: 400, reason: normalized.rejected }, info, [requestStep]);
+    return simpleTrace("invalid-request", { kind: "rejected", status: 400, reason: normalized.rejected }, info, [
+      requestStep
+    ]);
   }
 
   const listeners = model.httpServers.filter((server) => server.listens.some((listen) => listen.port === request.port));
   if (listeners.length === 0) {
     const stream = model.streamServers.some((server) => server.listens.some((listen) => listen.port === request.port));
-    const ports = [...new Set(model.httpServers.flatMap((server) => server.listens.map((listen) => listen.port).filter((port): port is number => port !== undefined)))].sort((a, b) => a - b);
+    const ports = [
+      ...new Set(
+        model.httpServers.flatMap((server) =>
+          server.listens.map((listen) => listen.port).filter((port): port is number => port !== undefined)
+        )
+      )
+    ].sort((a, b) => a - b);
     const reason: Message = !model.http
       ? { key: "trace.noServer.noHttp" }
       : stream
@@ -75,7 +83,16 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
         : { key: "trace.noServer.title", params: { port: request.port, ports: ports.join(", ") } };
     return simpleTrace("no-server", { kind: "not-found", reason }, info, [
       requestStep,
-      { id: "server", phase: "server", title: reason, details: [], status: "terminal", sources: [], nodeIds: [], edgeIds: [] }
+      {
+        id: "server",
+        phase: "server",
+        title: reason,
+        details: [],
+        status: "terminal",
+        sources: [],
+        nodeIds: [],
+        edgeIds: []
+      }
     ]);
   }
 
@@ -85,12 +102,22 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
   const serverStep = buildServerStep(selection, request, listeners);
 
   const socketSsl = listeners.some((server) => server.listens.some((item) => item.port === request.port && item.ssl));
-  const mismatch = request.scheme === "https" && !socketSsl ? "trace.server.sslMismatchHttps" : request.scheme === "http" && socketSsl ? "trace.server.sslMismatchHttp" : undefined;
+  const mismatch =
+    request.scheme === "https" && !socketSsl
+      ? "trace.server.sslMismatchHttps"
+      : request.scheme === "http" && socketSsl
+        ? "trace.server.sslMismatchHttp"
+        : undefined;
   if (mismatch) {
     serverStep.status = "terminal";
     serverStep.details.push({ key: mismatch });
     attachServerHighlight(serverStep, selection.server, request.port);
-    return simpleTrace("routed", { kind: "rejected", status: request.scheme === "http" ? 400 : undefined, reason: { key: mismatch } }, info, [requestStep, serverStep]);
+    return simpleTrace(
+      "routed",
+      { kind: "rejected", status: request.scheme === "http" ? 400 : undefined, reason: { key: mismatch } },
+      info,
+      [requestStep, serverStep]
+    );
   }
 
   attachServerHighlight(serverStep, selection.server, request.port);
@@ -115,10 +142,10 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
               if (body.stop !== "done" || fork.world.outcome) return body;
               const rest = runRewrite(fork.world, rewrite.directives, rewrite.scope, rewrite.from);
               return {
-          ...rest,
-          details: [...body.details, ...rest.details],
-          sources: [...body.sources, ...rest.sources],
-          nodeIds: [...body.nodeIds, ...rest.nodeIds],
+                ...rest,
+                details: [...body.details, ...rest.details],
+                sources: [...body.sources, ...rest.sources],
+                nodeIds: [...body.nodeIds, ...rest.nodeIds],
                 edgeIds: [...body.edgeIds, ...rest.edgeIds]
               };
             }
@@ -129,21 +156,31 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
   }
 
   // Fewer assumptions first; between equally assumed branches the taken `if` leads.
-  worlds.sort((left, right) => left.assumptions.length - right.assumptions.length || comparePaths(left.path, right.path));
+  worlds.sort(
+    (left, right) => left.assumptions.length - right.assumptions.length || comparePaths(left.path, right.path)
+  );
 
-  const alternatives = worlds.slice(1).map((world) => toTrace(world, request, info, selection, serverStep, listeners.length));
+  const alternatives = worlds
+    .slice(1)
+    .map((world) => toTrace(world, request, info, selection, serverStep, listeners.length));
   const trace = toTrace(worlds[0], request, info, selection, serverStep, listeners.length);
   trace.alternatives = alternatives;
   for (const alternative of alternatives) {
     collect(alternative.steps, trace);
     alternative.limitations.forEach((message) => {
-      if (!trace.limitations.some((existing) => JSON.stringify(existing) === JSON.stringify(message))) trace.limitations.push(message);
+      if (!trace.limitations.some((existing) => JSON.stringify(existing) === JSON.stringify(message)))
+        trace.limitations.push(message);
     });
   }
   return trace;
 }
 
-function simpleTrace(status: RouteTrace["status"], outcome: RouteOutcome, info: RouteTrace["request"], steps: RouteStep[]): RouteTrace {
+function simpleTrace(
+  status: RouteTrace["status"],
+  outcome: RouteOutcome,
+  info: RouteTrace["request"],
+  steps: RouteStep[]
+): RouteTrace {
   const trace: RouteTrace = {
     status,
     outcome,
@@ -193,19 +230,32 @@ function buildServerStep(selection: ServerMatch, request: RouteRequest, listener
   for (const name of selection.unevaluable) details.push({ key: "trace.server.regexNotEvaluable", params: { name } });
 
   const others = listeners.filter(
-    (server) => server !== selection.server && server.listens.some((listen) => listen.port === request.port && listen.address !== "*")
+    (server) =>
+      server !== selection.server &&
+      server.listens.some((listen) => listen.port === request.port && listen.address !== "*")
   );
-  if (others.length > 0 && !selection.server.listens.some((listen) => listen.port === request.port && listen.address === "*")) {
+  if (
+    others.length > 0 &&
+    !selection.server.listens.some((listen) => listen.port === request.port && listen.address === "*")
+  ) {
     details.push({
       key: "trace.server.addressDependent",
-      params: { names: others.map((server) => server.names.map((name) => name.name).join(" ") || server.nodeId).join(", ") }
+      params: {
+        names: others.map((server) => server.names.map((name) => name.name).join(" ") || server.nodeId).join(", ")
+      }
     });
   }
 
   return {
     id: "server",
     phase: "server",
-    title: { key: "trace.server.title", params: { names: selection.server.names.map((name) => name.name).join(" ") || selection.server.nodeId, listen: `*:${request.port}` } },
+    title: {
+      key: "trace.server.title",
+      params: {
+        names: selection.server.names.map((name) => name.name).join(" ") || selection.server.nodeId,
+        listen: `*:${request.port}`
+      }
+    },
     details,
     status: "matched",
     sources: [selection.server.directive.loc, ...selection.server.names.map((name) => name.directive.loc)],
@@ -214,7 +264,14 @@ function buildServerStep(selection: ServerMatch, request: RouteRequest, listener
   };
 }
 
-function createWorld(model: ConfigModel, request: RouteRequest, uri: string, args: string, selection: ServerMatch, requestStep: RouteStep): World {
+function createWorld(
+  model: ConfigModel,
+  request: RouteRequest,
+  uri: string,
+  args: string,
+  selection: ServerMatch,
+  requestStep: RouteStep
+): World {
   const scope: VariableScope = {
     request: {
       scheme: request.scheme,
@@ -357,8 +414,16 @@ function applyPending(world: World): "named" | "redirect" | undefined {
   if (world.uriChanges > MAX_URI_CHANGES) {
     world.collapsing = false;
     if (world.collapsedFrom !== undefined) world.steps.length = world.collapsedFrom;
-    addStep(world, { phase: "redirect", title: { key: "trace.limit.cycle", params: { limit: MAX_URI_CHANGES } }, status: "terminal" });
-    world.outcome = { kind: "server-error", status: 500, reason: { key: "trace.limit.cycle", params: { limit: MAX_URI_CHANGES } } };
+    addStep(world, {
+      phase: "redirect",
+      title: { key: "trace.limit.cycle", params: { limit: MAX_URI_CHANGES } },
+      status: "terminal"
+    });
+    world.outcome = {
+      kind: "server-error",
+      status: 500,
+      reason: { key: "trace.limit.cycle", params: { limit: MAX_URI_CHANGES } }
+    };
     return undefined;
   }
 
@@ -410,7 +475,10 @@ function enterLocation(world: World) {
   addStep(world, {
     phase: "location",
     title: location
-      ? { key: "trace.location.title", params: { uri: world.scope.request.uri, location: chain.map((item) => item.pattern).join(" › ") } }
+      ? {
+          key: "trace.location.title",
+          params: { uri: world.scope.request.uri, location: chain.map((item) => item.pattern).join(" › ") }
+        }
       : { key: "trace.location.titleServer", params: { uri: world.scope.request.uri } },
     details,
     sources: chain.map((item) => item.directive.loc),
@@ -426,13 +494,18 @@ function enterLocation(world: World) {
       sources: internal.map((directive) => directive.loc),
       status: "terminal"
     });
-    world.outcome = { kind: "not-found", status: 404, reason: { key: "trace.location.internal", params: { pattern: location.pattern } } };
+    world.outcome = {
+      kind: "not-found",
+      status: 404,
+      reason: { key: "trace.location.internal", params: { pattern: location.pattern } }
+    };
   }
 }
 
 function absoluteLocation(world: World, path: string) {
   const args = world.scope.request.args ? `?${world.scope.request.args}` : "";
-  const absolute = configChain(world).flatMap((scope) => childDirectives(scope, "absolute_redirect"))[0]?.args[0] !== "off";
+  const absolute =
+    configChain(world).flatMap((scope) => childDirectives(scope, "absolute_redirect"))[0]?.args[0] !== "off";
   if (!absolute) return `${path}${args}`;
   const host = world.scope.request.host || world.server.names[0]?.name || "";
   const port = world.scope.request.port;
@@ -460,7 +533,10 @@ function recordRewrite(world: World, run: RewriteRun, queue: Fork[], scope: "ser
   if (run.details.length === 0 && run.sources.length === 0) return;
   addStep(world, {
     phase: "rewrite",
-    title: scope === "server" ? { key: "trace.phase.serverRewrite" } : { key: "trace.phase.locationRewrite", params: { location: world.location?.pattern ?? "" } },
+    title:
+      scope === "server"
+        ? { key: "trace.phase.serverRewrite" }
+        : { key: "trace.phase.locationRewrite", params: { location: world.location?.pattern ?? "" } },
     details: run.details,
     status: world.outcome ? "terminal" : "matched",
     sources: run.sources,
@@ -469,10 +545,20 @@ function recordRewrite(world: World, run: RewriteRun, queue: Fork[], scope: "ser
   });
 }
 
-function toTrace(world: World, request: RouteRequest, info: RouteTrace["request"], selection: ServerMatch, serverStep: RouteStep, peers: number): RouteTrace {
+function toTrace(
+  world: World,
+  request: RouteRequest,
+  info: RouteTrace["request"],
+  selection: ServerMatch,
+  serverStep: RouteStep,
+  peers: number
+): RouteTrace {
   const steps = [serverStep, ...world.steps];
   // An error page keeps the original error status even though another handler produced the body.
-  const outcome: RouteOutcome = { ...(world.outcome as RouteOutcome), ...(world.errorStatus ? { status: world.errorStatus } : {}) };
+  const outcome: RouteOutcome = {
+    ...(world.outcome as RouteOutcome),
+    ...(world.errorStatus ? { status: world.errorStatus } : {})
+  };
   const trace: RouteTrace = {
     status: "routed",
     outcome: world.conditional ? { ...outcome, conditional: world.conditional } : outcome,
@@ -510,17 +596,34 @@ function collect(steps: RouteStep[], trace: RouteTrace) {
 function summarize(world: World, request: RouteRequest): Message {
   const outcome = world.outcome as RouteOutcome;
   const target = describeRequest(request);
-  const where = world.location ?? world.lastLocation ? `location ${(world.location ?? world.lastLocation)?.pattern}` : "server level";
+  const where =
+    (world.location ?? world.lastLocation)
+      ? `location ${(world.location ?? world.lastLocation)?.pattern}`
+      : "server level";
   switch (outcome.kind) {
     case "proxy":
-      return { key: "trace.summary.proxy", params: { request: target, where, upstream: outcome.proxy?.upstream?.name ?? outcome.proxy?.target ?? "", uri: outcome.proxy?.uri ?? "" } };
+      return {
+        key: "trace.summary.proxy",
+        params: {
+          request: target,
+          where,
+          upstream: outcome.proxy?.upstream?.name ?? outcome.proxy?.target ?? "",
+          uri: outcome.proxy?.uri ?? ""
+        }
+      };
     case "redirect":
-      return { key: "trace.summary.redirect", params: { request: target, status: outcome.status ?? 302, location: outcome.location ?? "" } };
+      return {
+        key: "trace.summary.redirect",
+        params: { request: target, status: outcome.status ?? 302, location: outcome.location ?? "" }
+      };
     case "return":
       return { key: "trace.summary.return", params: { request: target, status: outcome.status ?? 200, where } };
     case "static":
       return (outcome.status ?? 0) >= 400
-        ? { key: "trace.summary.errorPage", params: { request: target, status: outcome.status ?? 500, where, file: outcome.static?.file ?? "" } }
+        ? {
+            key: "trace.summary.errorPage",
+            params: { request: target, status: outcome.status ?? 500, where, file: outcome.static?.file ?? "" }
+          }
         : { key: "trace.summary.static", params: { request: target, file: outcome.static?.file ?? "" } };
     case "directory-listing":
       return { key: "trace.summary.listing", params: { request: target, where } };

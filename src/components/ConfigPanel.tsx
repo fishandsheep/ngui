@@ -35,7 +35,9 @@ function PanelResizeHandle() {
   const drag = useRef<{ startX: number; startWidth: number } | null>(null);
 
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const width = document.querySelector<HTMLElement>(".workspace") ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--left-panel-width")) || 340 : 340;
+    const width = document.querySelector<HTMLElement>(".workspace")
+      ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--left-panel-width")) || 340
+      : 340;
     drag.current = { startX: event.clientX, startWidth: width };
     event.currentTarget.setPointerCapture(event.pointerId);
   }, []);
@@ -48,11 +50,21 @@ function PanelResizeHandle() {
 
   const onPointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     drag.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (event.currentTarget.hasPointerCapture(event.pointerId))
+      event.currentTarget.releasePointerCapture(event.pointerId);
   }, []);
 
   return (
-    <div className="panel-resize-handle" role="separator" aria-orientation="horizontal" aria-label="Resize configuration panel" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+    <div
+      className="panel-resize-handle"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize configuration panel"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+    >
       <span />
     </div>
   );
@@ -135,7 +147,16 @@ export function ConfigPanel({
               <ul role="listbox" aria-label={t("config.examples")}>
                 {examples.map((example) => (
                   <li key={example.id}>
-                    <button type="button" role="option" aria-selected={false} onMouseDown={(event) => event.preventDefault()} onClick={() => { onExample(example.id); setExamplesOpen(false); }}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        onExample(example.id);
+                        setExamplesOpen(false);
+                      }}
+                    >
                       <strong>{t(example.name)}</strong>
                       <span>{t(example.description)}</span>
                     </button>
@@ -145,7 +166,13 @@ export function ConfigPanel({
             ) : null}
           </div>
 
-          <button type="button" className="panel-tool-button" aria-label={t("config.clear")} title={t("config.clear")} onClick={onClear}>
+          <button
+            type="button"
+            className="panel-tool-button"
+            aria-label={t("config.clear")}
+            title={t("config.clear")}
+            onClick={onClear}
+          >
             <X size={16} aria-hidden="true" />
             <span className="tool-label">{t("config.clear")}</span>
           </button>
@@ -194,7 +221,9 @@ export function ConfigPanel({
         <div className="config-textarea-area">
           <div className="config-origin" role="status">
             <strong>{origin === "example" ? t("config.origin.sample") : t("config.origin.session")}</strong>
-            <span>{origin === "example" ? t("config.origin.sampleDescription") : t("config.origin.sessionDescription")}</span>
+            <span>
+              {origin === "example" ? t("config.origin.sampleDescription") : t("config.origin.sessionDescription")}
+            </span>
           </div>
           {children}
         </div>

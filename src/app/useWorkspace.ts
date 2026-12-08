@@ -1,8 +1,24 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { analyze, formatRequestUrl, suggestRequests, traceRequest, type ConfigIssue, type RouteRequest, type RouteTrace, type TopologyGraph } from "../engine";
+import {
+  analyze,
+  formatRequestUrl,
+  suggestRequests,
+  traceRequest,
+  type ConfigIssue,
+  type RouteRequest,
+  type RouteTrace,
+  type TopologyGraph
+} from "../engine";
 import { traceRequestSafe } from "../engine/traceClient";
 import { initialRequestFor } from "./state";
-import { createWorkspaceState, workspaceReducer, type IssueFilter, type IssueScope, type WorkspaceEvent, type WorkspaceState } from "./state";
+import {
+  createWorkspaceState,
+  workspaceReducer,
+  type IssueFilter,
+  type IssueScope,
+  type WorkspaceEvent,
+  type WorkspaceState
+} from "./state";
 
 /** Debounce shared by editor input (heavier) and the request bar (lighter). */
 function useDebouncedValue<T>(value: T, delay: number): T {
@@ -51,9 +67,11 @@ export function useWorkspace(): Workspace {
     // tracing the stale value would flash the wrong route, so wait for it.
     if (debouncedRequest !== state.request) return;
     let cancelled = false;
-    void traceRequestSafe(debouncedConfig, debouncedRequest, () => traceRequest(analysis.model, debouncedRequest)).then((result) => {
-      if (!cancelled) setTrace(result.trace);
-    });
+    void traceRequestSafe(debouncedConfig, debouncedRequest, () => traceRequest(analysis.model, debouncedRequest)).then(
+      (result) => {
+        if (!cancelled) setTrace(result.trace);
+      }
+    );
     return () => {
       cancelled = true;
     };
@@ -94,13 +112,21 @@ function visibleIssues(graph: TopologyGraph, state: WorkspaceState, trace?: Rout
   let scoped = graph.issues;
   if (state.issueScope === "route" && trace) {
     const focus = new Set([...trace.nodeIds, ...(trace.server ? [trace.server.nodeId] : [])]);
-    scoped = scoped.filter((issue) => issue.source === "parse" || issue.relatedNodeIds?.some((id) => focus.has(id)) || issue.relatedEdgeIds?.some((id) => trace.edgeIds.includes(id)));
+    scoped = scoped.filter(
+      (issue) =>
+        issue.source === "parse" ||
+        issue.relatedNodeIds?.some((id) => focus.has(id)) ||
+        issue.relatedEdgeIds?.some((id) => trace.edgeIds.includes(id))
+    );
   }
   if (state.issueFilter !== "all") {
     scoped = scoped.filter((issue) => issue.severity === state.issueFilter);
   }
   return [...scoped].sort(
-    (left, right) => SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity] || left.loc.line - right.loc.line || left.loc.column - right.loc.column
+    (left, right) =>
+      SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity] ||
+      left.loc.line - right.loc.line ||
+      left.loc.column - right.loc.column
   );
 }
 

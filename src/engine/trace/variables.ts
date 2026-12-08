@@ -231,7 +231,10 @@ export function evaluateCondition(args: string[], scope: VariableScope): Conditi
       const leftValue = evaluate(left, scope);
       const rightValue = evaluate(right, scope);
       if (!leftValue.known || !rightValue.known) {
-        return { dependsOn: [...leftValue.unknownVariables, ...rightValue.unknownVariables].map((name) => `$${name}`).join(", ") || left };
+        return {
+          dependsOn:
+            [...leftValue.unknownVariables, ...rightValue.unknownVariables].map((name) => `$${name}`).join(", ") || left
+        };
       }
       return { result: operator === "=" ? leftValue.text === rightValue.text : leftValue.text !== rightValue.text };
     }

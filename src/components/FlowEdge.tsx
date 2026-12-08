@@ -44,7 +44,10 @@ export function FlowEdge({ id, sourceX, sourceY, targetX, targetY, markerEnd, da
       />
       {edge?.label && !data?.dimmed ? (
         <EdgeLabelRenderer>
-          <span className="edge-label" style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
+          <span
+            className="edge-label"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
+          >
             {edge.label}
           </span>
         </EdgeLabelRenderer>

@@ -7,7 +7,8 @@ export function suggestRequests(model: ConfigModel): RouteRequest[] {
   const seen = new Set<string>();
 
   // Servers that answer a real name first; catch-all-only servers come last.
-  const named = (server: ConfigModel["httpServers"][number]) => (server.names.some((name) => name.kind === "exact" && !name.invalid) ? 0 : 1);
+  const named = (server: ConfigModel["httpServers"][number]) =>
+    server.names.some((name) => name.kind === "exact" && !name.invalid) ? 0 : 1;
   const ordered = [...model.httpServers].sort((left, right) => named(left) - named(right));
   for (const server of ordered) {
     const listen = server.listens.find((item) => item.port) ?? server.listens[0];

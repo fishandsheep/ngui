@@ -8,7 +8,9 @@ import { defaultPort, formatRequestUrl, mergeRequest, parseRequestUrl } from "./
 
 describe("tokenizer and parser", () => {
   it("builds a tree with exact source text and quoted arguments", () => {
-    const parsed = parseNginxConfig('http {\n  server {\n    listen 80 default_server;\n    server_name "example.com" www.example.com;\n    location ~* "\\.(jpg|png)$" { return 200 "ok"; }\n  }\n}');
+    const parsed = parseNginxConfig(
+      'http {\n  server {\n    listen 80 default_server;\n    server_name "example.com" www.example.com;\n    location ~* "\\.(jpg|png)$" { return 200 "ok"; }\n  }\n}'
+    );
     expect(parsed.errors).toEqual([]);
     const http = block(parsed.root.children[0]);
     expect(http.name).toBe("http");
@@ -21,7 +23,9 @@ describe("tokenizer and parser", () => {
 
   it("keeps directive identity stable when unrelated text is edited", () => {
     const before = parseNginxConfig("http { server { listen 80; server_name a.example; location / { return 200; } } }");
-    const after = parseNginxConfig("worker_processes 4;\nhttp {\n  # a new comment\n  server { listen 80; server_name a.example; location / { return 200; } }\n}");
+    const after = parseNginxConfig(
+      "worker_processes 4;\nhttp {\n  # a new comment\n  server { listen 80; server_name a.example; location / { return 200; } }\n}"
+    );
     const find = (parsed: ReturnType<typeof parseNginxConfig>, name: string) => {
       const http = childBlock(parsed.root, "http");
       return block(http.children[0]).children.find((child) => child.name === name)?.id;
@@ -96,8 +100,17 @@ describe("nginx -T framing", () => {
   });
 
   it("captures [emerg] diagnostics with their file and line", () => {
-    const parsed = parseNginxConfig('nginx: [emerg] unknown directive "foo" in /etc/nginx/nginx.conf:5\nnginx: configuration file /etc/nginx/nginx.conf test failed');
-    expect(parsed.diagnostics[0]).toMatchObject({ kind: "message", level: "emerg", text: 'unknown directive "foo"', file: "/etc/nginx/nginx.conf", fileLine: 5, line: 1 });
+    const parsed = parseNginxConfig(
+      'nginx: [emerg] unknown directive "foo" in /etc/nginx/nginx.conf:5\nnginx: configuration file /etc/nginx/nginx.conf test failed'
+    );
+    expect(parsed.diagnostics[0]).toMatchObject({
+      kind: "message",
+      level: "emerg",
+      text: 'unknown directive "foo"',
+      file: "/etc/nginx/nginx.conf",
+      fileLine: 5,
+      line: 1
+    });
     expect(parsed.diagnostics[1].kind).toBe("test-failed");
   });
 });
@@ -154,7 +167,11 @@ describe("URI normalization", () => {
     expect(result.uri).toBe("/api/users list");
     expect(result.args).toBe("a=1");
     expect(result.changed).toBe(true);
-    expect(result.notes.map((note) => note.key)).toEqual(["request.note.decoded", "request.note.mergedSlashes", "request.note.resolvedDots"]);
+    expect(result.notes.map((note) => note.key)).toEqual([
+      "request.note.decoded",
+      "request.note.mergedSlashes",
+      "request.note.resolvedDots"
+    ]);
   });
 
   it("keeps a trailing slash and directory forms", () => {
@@ -182,9 +199,17 @@ describe("request URL parsing", () => {
       query: "page=2"
     });
     expect(parseRequestUrl("example.com").request).toMatchObject({ host: "example.com", path: "/" });
-    expect(parseRequestUrl("localhost:3000/health").request).toMatchObject({ host: "localhost", port: 3000, path: "/health" });
+    expect(parseRequestUrl("localhost:3000/health").request).toMatchObject({
+      host: "localhost",
+      port: 3000,
+      path: "/health"
+    });
     expect(parseRequestUrl("/api/users").request).toEqual({ path: "/api/users", query: "" });
-    expect(parseRequestUrl("POST http://example.com/login").request).toMatchObject({ method: "POST", scheme: "http", port: 80 });
+    expect(parseRequestUrl("POST http://example.com/login").request).toMatchObject({
+      method: "POST",
+      scheme: "http",
+      port: 80
+    });
     expect(parseRequestUrl("wss://sockets.example.com/ws").request).toMatchObject({ scheme: "https", port: 443 });
     expect(parseRequestUrl("[::1]:8080/x").request).toMatchObject({ host: "::1", port: 8080 });
   });
@@ -197,14 +222,29 @@ describe("request URL parsing", () => {
   });
 
   it("merges typed parts with the previous request", () => {
-    const base = { scheme: "https" as const, host: "a.example", port: 8443, path: "/", query: "", method: "GET", headers: {} };
-    expect(mergeRequest(base, { path: "/x" })).toMatchObject({ scheme: "https", host: "a.example", port: 8443, path: "/x" });
+    const base = {
+      scheme: "https" as const,
+      host: "a.example",
+      port: 8443,
+      path: "/",
+      query: "",
+      method: "GET",
+      headers: {}
+    };
+    expect(mergeRequest(base, { path: "/x" })).toMatchObject({
+      scheme: "https",
+      host: "a.example",
+      port: 8443,
+      path: "/x"
+    });
     expect(mergeRequest(base, { scheme: "http" })).toMatchObject({ scheme: "http", port: 80 });
     expect(mergeRequest(base, { scheme: "http", port: 8080 })).toMatchObject({ scheme: "http", port: 8080 });
   });
 
   it("formats a canonical URL", () => {
-    expect(formatRequestUrl({ scheme: "https", host: "a.example", port: 443, path: "/x", query: "a=1" })).toBe("https://a.example/x?a=1");
+    expect(formatRequestUrl({ scheme: "https", host: "a.example", port: 443, path: "/x", query: "a=1" })).toBe(
+      "https://a.example/x?a=1"
+    );
     expect(formatRequestUrl({ scheme: "http", host: "", port: 8080, path: "/", query: "" })).toBe("http://:8080/");
     expect(defaultPort("http")).toBe(80);
   });

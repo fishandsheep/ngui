@@ -48,7 +48,8 @@ export interface RouteRequest {
 // Route traces
 // ---------------------------------------------------------------------------
 
-export type StepPhase = "request" | "server" | "rewrite" | "location" | "redirect" | "content" | "upstream" | "error-page" | "limit";
+export type StepPhase =
+  "request" | "server" | "rewrite" | "location" | "redirect" | "content" | "upstream" | "error-page" | "limit";
 export type StepStatus = "matched" | "skipped" | "unknown" | "terminal";
 
 export interface RouteStep {
@@ -125,7 +126,8 @@ export interface RouteOutcome {
   static?: StaticExpectation;
 }
 
-export type ServerSelectionReason = "exact" | "wildcard-head" | "wildcard-tail" | "regex" | "default-server" | "first-listed" | "only-server";
+export type ServerSelectionReason =
+  "exact" | "wildcard-head" | "wildcard-tail" | "regex" | "default-server" | "first-listed" | "only-server";
 
 export interface ServerSelection {
   serverId: string;

@@ -38,9 +38,12 @@ export async function dismissFirstVisitTour(page: Page) {
 export async function waitForIssues(page: Page, pattern: RegExp | string) {
   const issues = page.locator(".issues");
   await expect
-    .poll(async () => {
-      const text = (await issues.textContent()) ?? "";
-      return typeof pattern === "string" ? text.includes(pattern) : pattern.test(text);
-    }, { timeout: 10_000 })
+    .poll(
+      async () => {
+        const text = (await issues.textContent()) ?? "";
+        return typeof pattern === "string" ? text.includes(pattern) : pattern.test(text);
+      },
+      { timeout: 10_000 }
+    )
     .toBe(true);
 }

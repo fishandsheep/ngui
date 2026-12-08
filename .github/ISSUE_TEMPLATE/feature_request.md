@@ -8,9 +8,7 @@ assignees: ""
 
 ## Problem
 
-
 ## Proposed behavior
-
 
 ## Nginx semantics involved
 

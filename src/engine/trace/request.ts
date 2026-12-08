@@ -88,7 +88,10 @@ function splitQuery(target: string) {
   const withoutFragment = hash >= 0 ? target.slice(0, hash) : target;
   const query = withoutFragment.indexOf("?");
   const path = query >= 0 ? withoutFragment.slice(0, query) : withoutFragment;
-  return [path === "*" ? path : path && path.startsWith("/") ? path : path ? `/${path}` : "/", query >= 0 ? withoutFragment.slice(query + 1) : ""] as const;
+  return [
+    path === "*" ? path : path && path.startsWith("/") ? path : path ? `/${path}` : "/",
+    query >= 0 ? withoutFragment.slice(query + 1) : ""
+  ] as const;
 }
 
 function parseAuthority(authority: string): { host: string; port?: number } | null {
@@ -132,7 +135,9 @@ export function mergeRequest(previous: RouteRequest, next: PartialRequest): Rout
   };
 }
 
-export function formatRequestUrl(request: Pick<RouteRequest, "scheme" | "host" | "port" | "path" | "query"> & { method?: string }) {
+export function formatRequestUrl(
+  request: Pick<RouteRequest, "scheme" | "host" | "port" | "path" | "query"> & { method?: string }
+) {
   const port = request.port && request.port !== DEFAULT_PORTS[request.scheme] ? `:${request.port}` : "";
   const path = request.path.startsWith("/") ? request.path : `/${request.path}`;
   const url = `${request.scheme}://${request.host}${port}${path}${request.query ? `?${request.query}` : ""}`;

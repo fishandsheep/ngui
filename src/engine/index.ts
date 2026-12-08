@@ -38,7 +38,16 @@ export { createDefaultRequest, defaultPort, formatRequestUrl, mergeRequest, pars
 export { suggestRequests } from "./suggest";
 
 export * from "./types";
-export type { ParsedSource, ParseError, NginxBlock, NginxDirective, NginxNode, SourceLocation, SourceFile, NginxDiagnostic } from "./ast";
+export type {
+  ParsedSource,
+  ParseError,
+  NginxBlock,
+  NginxDirective,
+  NginxNode,
+  SourceLocation,
+  SourceFile,
+  NginxDiagnostic
+} from "./ast";
 export type { ConfigModel, ServerModel, LocationModel, ListenModel, UpstreamModel, MapModel } from "./model";
 export type { CompiledRegex } from "./regex";
 export type { PartialRequest, RequestUrlResult } from "./trace/request";

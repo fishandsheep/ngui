@@ -102,12 +102,9 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
     }
   }, [dispatch, t]);
 
-  const focusLine = useCallback(
-    (line: number) => {
-      editorRef.current?.focusLine(line);
-    },
-    []
-  );
+  const focusLine = useCallback((line: number) => {
+    editorRef.current?.focusLine(line);
+  }, []);
 
   const selectRelated = useCallback(
     (issue: ConfigIssue) => {
@@ -144,7 +141,13 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
     async (file: File) => {
       const result = await readTextFile(file);
       if (result.text === undefined) {
-        dispatch({ type: "status", status: result.error === "binary" ? t("config.binary", { name: file.name }) : t("config.tooLarge", { name: file.name, limit: 20 }) });
+        dispatch({
+          type: "status",
+          status:
+            result.error === "binary"
+              ? t("config.binary", { name: file.name })
+              : t("config.tooLarge", { name: file.name, limit: 20 })
+        });
         return;
       }
       dispatch({ type: "config/set", config: result.text, origin: "session" });
@@ -206,7 +209,9 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
         canvasRef.current?.dispatchEvent(new CustomEvent("ngui-fit"));
       } else if (event.key === "[" || event.key === "]") {
         const direction = event.key === "]" ? 1 : -1;
-        const current = issues.findIndex((issue) => state.selection.nodeId && issue.relatedNodeIds?.includes(state.selection.nodeId));
+        const current = issues.findIndex(
+          (issue) => state.selection.nodeId && issue.relatedNodeIds?.includes(state.selection.nodeId)
+        );
         const next = issues[(current + direction + issues.length) % issues.length];
         if (next) selectRelated(next);
       } else if (event.key === "?") {

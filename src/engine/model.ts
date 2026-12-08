@@ -253,7 +253,7 @@ function buildServer(directive: NginxBlock, context: ServerContext): ServerModel
 function buildLocation(directive: NginxBlock, server: ServerModel, parent: LocationModel | undefined): LocationModel {
   const [first = "", second] = directive.args;
   const modifier = (["=", "^~", "~", "~*"].includes(first) ? first : "") as LocationModifier;
-  const pattern = modifier ? second ?? "" : first;
+  const pattern = modifier ? (second ?? "") : first;
   const named = pattern.startsWith("@");
   const kind: LocationModel["kind"] = named
     ? "named"
@@ -364,7 +364,8 @@ export function parseServerNames(directive: NginxDirective): ServerNameModel[] {
     }
     const asterisks = name.split("*").length - 1;
     // `.example.com` is nginx's special form that matches the domain and its subdomains.
-    if (asterisks === 0) return { directive, name, kind: name.startsWith(".") && name.length > 1 ? "wildcard-head" : "exact" };
+    if (asterisks === 0)
+      return { directive, name, kind: name.startsWith(".") && name.length > 1 ? "wildcard-head" : "exact" };
     const head = name.length > 1 && (name.startsWith("*.") || name.startsWith("."));
     const tail = name.length > 2 && name.endsWith(".*");
     if (asterisks > 1 || !(head || tail)) return { directive, name, kind: "exact", invalid: true };
@@ -472,7 +473,11 @@ function buildMap(directive: NginxBlock): MapModel {
 }
 
 /** Finds the directive that applies to `scope` for a setting nginx inherits unless redefined. */
-export function inheritedDirective(scope: NginxBlock | undefined, name: string, http?: NginxBlock): NginxDirective | undefined {
+export function inheritedDirective(
+  scope: NginxBlock | undefined,
+  name: string,
+  http?: NginxBlock
+): NginxDirective | undefined {
   let current = scope;
   while (current) {
     const found = childDirectives(current, name)[0];
@@ -494,4 +499,3 @@ export function inheritedDirectives(scope: NginxBlock | undefined, name: string,
   }
   return http ? childDirectives(http, name) : [];
 }
-
