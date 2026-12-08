@@ -15,9 +15,9 @@ A ground-up rebuild of the product core on top of v0.1.0-beta.2:
 ## Verification status (all green at time of writing)
 
 - `npm run check` — typecheck + ESLint (0 errors) + format:check + 116 unit tests.
-- `npx playwright test --project=chromium` — 12 e2e specs.
-- Firefox/WebKit projects not yet run locally (CI covers them; run `npx playwright test` before tagging if you can).
-- `npm audit` — not yet re-run against the final dependency set; run it before release.
+- `npx playwright test --project=chromium --project=firefox` — 12 e2e specs pass on both.
+- WebKit cannot launch on this Arch machine: Playwright's build needs `libicudata.so.74`, and Arch ships a different ICU soname. CI (ubuntu runners) covers WebKit; run it there or on a Debian-based machine before tagging.
+- `npm audit` — clean (0 vulnerabilities) against the final dependency set.
 - Fresh screenshots in `src/image/black.png` / `white.png` (dark/light, new UI, en locale).
 
 ## Deferred, deliberately
