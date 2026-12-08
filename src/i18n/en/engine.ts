@@ -119,6 +119,7 @@ export const engineEn = {
   "request.rejected.invalidEscape": "The URI contains an invalid percent-escape; nginx answers 400 Bad Request.",
   "request.rejected.controlCharacter": "The URI contains a control character; nginx answers 400 Bad Request.",
   "request.rejected.aboveRoot": "The URI climbs above the root with `..`; nginx answers 400 Bad Request.",
+  "request.rejected.tooLong": "The request line exceeds 8 KiB; nginx answers 400 before routing.",
 
   // --- Trace: request and server --------------------------------------------------------
   "trace.request.title": "Request `{request}`",

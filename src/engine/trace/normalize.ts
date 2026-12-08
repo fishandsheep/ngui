@@ -20,9 +20,15 @@ export interface NormalizedUri {
 const HEX = /^[0-9a-fA-F]{2}$/;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: false });
+/** nginx's default `large_client_header_buffers` cap for the request line. */
+export const MAX_REQUEST_LINE = 8 * 1024;
 
 export function normalizeUri(path: string, args: string, mergeSlashes: boolean): NormalizedUri {
   const notes: Message[] = [];
+
+  if (path.length + args.length > MAX_REQUEST_LINE) {
+    return { uri: path, args, changed: false, rejected: { key: "request.rejected.tooLong" }, notes };
+  }
 
   if (path === "*") {
     return { uri: "*", args, changed: false, notes: [{ key: "request.note.starTarget" }] };
