@@ -63,10 +63,21 @@ export interface FlowData {
   layout: LayoutDirection;
 }
 
-export function toFlowElements({ graph, query, selectedNodeId, selectedEdgeId, layout, highlight }: FlowElementInput): { nodes: Node[]; edges: Edge[] } {
+export function toFlowElements({ graph, query, selectedNodeId, selectedEdgeId, layout, highlight }: FlowElementInput): {
+  nodes: Node[];
+  edges: Edge[];
+} {
   const lowerQuery = query.trim().toLowerCase();
   const queryActive = lowerQuery.length > 0;
-  const grouped = buildServerLanes({ graph, lowerQuery, queryActive, selectedNodeId, selectedEdgeId, layout, highlight });
+  const grouped = buildServerLanes({
+    graph,
+    lowerQuery,
+    queryActive,
+    selectedNodeId,
+    selectedEdgeId,
+    layout,
+    highlight
+  });
   if (grouped) return grouped;
   return buildFlatElements({ graph, lowerQuery, queryActive, selectedNodeId, selectedEdgeId, layout, highlight });
 }
@@ -83,7 +94,9 @@ interface BuildInput {
 
 function buildFlatElements(input: BuildInput): { nodes: Node[]; edges: Edge[] } {
   const { graph, lowerQuery, queryActive, selectedNodeId, layout, highlight } = input;
-  const matchedNodeIds = new Set(queryActive ? graph.nodes.filter((node) => searchable(node).includes(lowerQuery)).map((node) => node.id) : []);
+  const matchedNodeIds = new Set(
+    queryActive ? graph.nodes.filter((node) => searchable(node).includes(lowerQuery)).map((node) => node.id) : []
+  );
   const connected = new Set<string>();
   if (selectedNodeId) {
     connected.add(selectedNodeId);
@@ -96,7 +109,14 @@ function buildFlatElements(input: BuildInput): { nodes: Node[]; edges: Edge[] } 
   }
 
   const nodes = graph.nodes.map((node) => {
-    const dimmed = dimState({ id: node.id, selectedId: selectedNodeId, matchedNodeIds, queryActive, connected, highlight });
+    const dimmed = dimState({
+      id: node.id,
+      selectedId: selectedNodeId,
+      matchedNodeIds,
+      queryActive,
+      connected,
+      highlight
+    });
     return {
       id: node.id,
       type: "nginxNode",
@@ -163,7 +183,11 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     return { server, directEntries, nodeIds, edgeIds };
   });
 
-  const matchedNodeIds = new Set(input.queryActive ? graph.nodes.filter((node) => searchable(node).includes(input.lowerQuery)).map((node) => node.id) : []);
+  const matchedNodeIds = new Set(
+    input.queryActive
+      ? graph.nodes.filter((node) => searchable(node).includes(input.lowerQuery)).map((node) => node.id)
+      : []
+  );
   const connectedLayoutIds = new Set<string>();
   if (input.selectedNodeId) {
     lanes.forEach((lane) => {
@@ -203,8 +227,18 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
 
     const positioned = laneNodes.map((node) => ({
       node,
-      x: input.layout === "horizontal" ? lanePaddingX + ranks[node.type] * horizontalRankGap : verticalCenter - ((bucketSize(buckets, node.type) - 1) * verticalNodeGap) / 2 + indexInBucket(buckets, node) * verticalNodeGap,
-      y: input.layout === "horizontal" ? horizontalCenter - ((bucketSize(buckets, node.type) - 1) * horizontalNodeGap) / 2 + indexInBucket(buckets, node) * horizontalNodeGap : lanePaddingY + ranks[node.type] * verticalRankGap
+      x:
+        input.layout === "horizontal"
+          ? lanePaddingX + ranks[node.type] * horizontalRankGap
+          : verticalCenter -
+            ((bucketSize(buckets, node.type) - 1) * verticalNodeGap) / 2 +
+            indexInBucket(buckets, node) * verticalNodeGap,
+      y:
+        input.layout === "horizontal"
+          ? horizontalCenter -
+            ((bucketSize(buckets, node.type) - 1) * horizontalNodeGap) / 2 +
+            indexInBucket(buckets, node) * horizontalNodeGap
+          : lanePaddingY + ranks[node.type] * verticalRankGap
     }));
 
     const bounds = computeLaneBounds(positioned);
@@ -235,7 +269,15 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
 
     positioned.forEach(({ node, x, y }) => {
       const layoutId = `${lane.server.id}::${node.id}`;
-      const dimmed = dimState({ id: node.id, selectedId: input.selectedNodeId, matchedNodeIds, queryActive: input.queryActive, connected: connectedLayoutIds, highlight: input.highlight, prefix: lane.server.id });
+      const dimmed = dimState({
+        id: node.id,
+        selectedId: input.selectedNodeId,
+        matchedNodeIds,
+        queryActive: input.queryActive,
+        connected: connectedLayoutIds,
+        highlight: input.highlight,
+        prefix: lane.server.id
+      });
       nodes.push({
         id: layoutId,
         type: "nginxNode",
@@ -254,12 +296,23 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     graph.edges.forEach((edge) => {
       if (!lane.edgeIds.has(edge.id) || !lane.nodeIds.has(edge.source) || !lane.nodeIds.has(edge.target)) return;
       const highlightedEdge = input.highlight.edgeIds.includes(edge.id);
-      const selected = highlightedEdge || Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) || Boolean(input.selectedNodeId && (edge.source === input.selectedNodeId || edge.target === input.selectedNodeId));
-      const matches = input.queryActive && (Boolean(edge.label?.toLowerCase().includes(input.lowerQuery)) || matchedNodeIds.has(edge.source) || matchedNodeIds.has(edge.target));
+      const selected =
+        highlightedEdge ||
+        Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) ||
+        Boolean(input.selectedNodeId && (edge.source === input.selectedNodeId || edge.target === input.selectedNodeId));
+      const matches =
+        input.queryActive &&
+        (Boolean(edge.label?.toLowerCase().includes(input.lowerQuery)) ||
+          matchedNodeIds.has(edge.source) ||
+          matchedNodeIds.has(edge.target));
       const dimmed = Boolean(
-        (input.selectedNodeId && !selected && edge.source !== input.selectedNodeId && edge.target !== input.selectedNodeId && input.highlight.active) ||
-          (input.queryActive && !matches) ||
-          (input.highlight.active && !highlightedEdge)
+        (input.selectedNodeId &&
+          !selected &&
+          edge.source !== input.selectedNodeId &&
+          edge.target !== input.selectedNodeId &&
+          input.highlight.active) ||
+        (input.queryActive && !matches) ||
+        (input.highlight.active && !highlightedEdge)
       );
       edges.push({
         id: `${lane.server.id}::${edge.id}`,
@@ -286,9 +339,21 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
 function buildEdges(input: BuildInput, prefix: string | null): Edge[] {
   return input.graph.edges.map((edge) => {
     const highlightedEdge = input.highlight.edgeIds.includes(edge.id);
-    const selected = highlightedEdge || Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) || Boolean(input.selectedNodeId && (edge.source === input.selectedNodeId || edge.target === input.selectedNodeId));
-    const matches = input.queryActive && (Boolean(edge.label?.toLowerCase().includes(input.lowerQuery)) || input.graph.nodes.filter((node) => searchable(node).includes(input.lowerQuery)).some((node) => node.id === edge.source || node.id === edge.target));
-    const dimmed = Boolean((input.selectedNodeId && !selected) || (input.queryActive && !matches) || (input.highlight.active && !highlightedEdge));
+    const selected =
+      highlightedEdge ||
+      Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) ||
+      Boolean(input.selectedNodeId && (edge.source === input.selectedNodeId || edge.target === input.selectedNodeId));
+    const matches =
+      input.queryActive &&
+      (Boolean(edge.label?.toLowerCase().includes(input.lowerQuery)) ||
+        input.graph.nodes
+          .filter((node) => searchable(node).includes(input.lowerQuery))
+          .some((node) => node.id === edge.source || node.id === edge.target));
+    const dimmed = Boolean(
+      (input.selectedNodeId && !selected) ||
+      (input.queryActive && !matches) ||
+      (input.highlight.active && !highlightedEdge)
+    );
     return {
       id: prefix ? `${prefix}::${edge.id}` : edge.id,
       source: prefix ? `${prefix}::${edge.source}` : edge.source,
@@ -305,7 +370,10 @@ function buildEdges(input: BuildInput, prefix: string | null): Edge[] {
   });
 }
 
-function edgeClassName(edge: TopologyEdge, state: { selected: boolean; highlightedEdge: boolean; matches: boolean; dimmed: boolean }) {
+function edgeClassName(
+  edge: TopologyEdge,
+  state: { selected: boolean; highlightedEdge: boolean; matches: boolean; dimmed: boolean }
+) {
   return [
     `${edge.type}-edge`,
     state.selected ? "selected-edge" : "",
@@ -326,7 +394,11 @@ function dimState(state: {
   highlight: FlowHighlight;
   prefix?: string;
 }) {
-  const related = state.highlight.nodeIds.includes(state.id) || (state.selectedId ? state.connected.has(state.prefix ? `${state.prefix}::${state.id}` : state.id) || state.connected.has(state.id) : false);
+  const related =
+    state.highlight.nodeIds.includes(state.id) ||
+    (state.selectedId
+      ? state.connected.has(state.prefix ? `${state.prefix}::${state.id}` : state.id) || state.connected.has(state.id)
+      : false);
   const dimmedBySelection = Boolean(state.selectedId && !related && state.selectedId !== state.id);
   const dimmedByQuery = state.queryActive && !state.matchedNodeIds.has(state.id);
   const dimmedByHighlight = state.highlight.active && !related;
@@ -375,7 +447,10 @@ function bucketSize(buckets: Map<number, TopologyNode[]>, type: TopologyNode["ty
 }
 
 function indexInBucket(buckets: Map<number, TopologyNode[]>, node: TopologyNode) {
-  return Math.max(0, (buckets.get(ranks[node.type]) ?? []).findIndex((item) => item.id === node.id));
+  return Math.max(
+    0,
+    (buckets.get(ranks[node.type]) ?? []).findIndex((item) => item.id === node.id)
+  );
 }
 
 function computeLaneBounds(nodes: Array<{ x: number; y: number }>) {
@@ -389,7 +464,10 @@ function computeLaneBounds(nodes: Array<{ x: number; y: number }>) {
 function summarizeEntries(entries: TopologyNode[]) {
   if (entries.length === 0) return undefined;
   if (entries.length === 1) return entries[0].label;
-  const preview = entries.slice(0, 2).map((entry) => entry.label).join(" | ");
+  const preview = entries
+    .slice(0, 2)
+    .map((entry) => entry.label)
+    .join(" | ");
   return entries.length > 2 ? `${preview} | +${entries.length - 2}` : preview;
 }
 

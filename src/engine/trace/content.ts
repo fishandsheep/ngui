@@ -31,11 +31,17 @@ export function resolveContent(world: World, queue: Fork[]) {
   const block = chain[0];
 
   const limitExcept = findInChain<NginxBlock>(world, chain.slice(0, -1), "limit_except", true);
-  const limited = limitExcept && !limitExcept.args.map((arg) => arg.toUpperCase()).includes(world.scope.request.method) ? limitExcept : undefined;
+  const limited =
+    limitExcept && !limitExcept.args.map((arg) => arg.toUpperCase()).includes(world.scope.request.method)
+      ? limitExcept
+      : undefined;
   if (limited && !accessAllowed(world, limited)) {
     addStep(world, {
       phase: "limit",
-      title: { key: "trace.content.limitExcept", params: { methods: limited.args.join(" "), method: world.scope.request.method } },
+      title: {
+        key: "trace.content.limitExcept",
+        params: { methods: limited.args.join(" "), method: world.scope.request.method }
+      },
       sources: [limited.loc],
       nodeIds: world.location ? [world.location.nodeId] : [],
       status: "terminal"
@@ -69,7 +75,10 @@ export function resolveContent(world: World, queue: Fork[]) {
       status: "unknown"
     });
     world.limitations.push({ key: "trace.limit.thirdParty" });
-    world.outcome = { kind: "unknown", reason: { key: "trace.content.dynamicHandler", params: { directive: handler.name } } };
+    world.outcome = {
+      kind: "unknown",
+      reason: { key: "trace.content.dynamicHandler", params: { directive: handler.name } }
+    };
     degrade(world, "low");
     return;
   }
@@ -94,7 +103,12 @@ export function configChain(world: World): NginxBlock[] {
   return scopes;
 }
 
-function findInChain<T extends NginxDirective | NginxBlock>(world: World, chain: NginxBlock[], name: string, blocks = false): T | undefined {
+function findInChain<T extends NginxDirective | NginxBlock>(
+  world: World,
+  chain: NginxBlock[],
+  name: string,
+  blocks = false
+): T | undefined {
   for (const scope of chain) {
     const directive = childDirectives(scope, name)[0];
     if (directive) return directive as T;
@@ -154,7 +168,16 @@ function resolveProxy(world: World, directive: NginxDirective) {
     });
     world.outcome = {
       kind: "proxy",
-      proxy: { protocol: "unix", directive: directive.name, target: url, targetKnown: true, uri: target, uriKnown: true, headers: [], websocketUpgrade: false }
+      proxy: {
+        protocol: "unix",
+        directive: directive.name,
+        target: url,
+        targetKnown: true,
+        uri: target,
+        uriKnown: true,
+        headers: [],
+        websocketUpgrade: false
+      }
     };
     return;
   }
@@ -168,7 +191,8 @@ function resolveProxy(world: World, directive: NginxDirective) {
       edgeIds.push(edgeId(routeId, variableId, directive.name));
     }
     world.limitations.push({ key: "trace.limit.runtime", params: { value: vars } });
-    if (!hasResolverDirective) world.limitations.push({ key: "trace.upstream.resolver", params: { directive: directive.name } });
+    if (!hasResolverDirective)
+      world.limitations.push({ key: "trace.upstream.resolver", params: { directive: directive.name } });
     finishUnknown({ key: "trace.upstream.targetUnknown", params: { vars } });
     return;
   }
@@ -187,15 +211,30 @@ function resolveProxy(world: World, directive: NginxDirective) {
     uri = request.rawUri;
     uriMode = { key: "trace.upstream.rawUri" };
   } else {
-    const prefixLength = world.validLocation && uriPart && location && !location.named && !location.kind.startsWith("regex") ? location.pattern.length : 0;
+    const prefixLength =
+      world.validLocation && uriPart && location && !location.named && !location.kind.startsWith("regex")
+        ? location.pattern.length
+        : 0;
     uri = `${uriPart}${request.uri.slice(prefixLength)}${request.args ? `?${request.args}` : ""}`;
     uriMode = uriPart
-      ? { key: "trace.upstream.uriReplaced", params: { prefix: request.uri.slice(0, prefixLength), replacement: uriPart } }
+      ? {
+          key: "trace.upstream.uriReplaced",
+          params: { prefix: request.uri.slice(0, prefixLength), replacement: uriPart }
+        }
       : { key: "trace.upstream.uriRewritten" };
   }
   details.push({ key: "trace.upstream.uriSent", params: { method: request.method, uri } }, uriMode);
 
-  const expectation: ProxyExpectation = { protocol, directive: directive.name, target: authority, targetKnown: true, uri, uriKnown: true, headers: [] as string[], websocketUpgrade: false };
+  const expectation: ProxyExpectation = {
+    protocol,
+    directive: directive.name,
+    target: authority,
+    targetKnown: true,
+    uri,
+    uriKnown: true,
+    headers: [] as string[],
+    websocketUpgrade: false
+  };
   const upstream = authority.startsWith("[") ? undefined : findUpstream(world, authority);
 
   if (upstream) {
@@ -220,7 +259,11 @@ function resolveProxy(world: World, directive: NginxDirective) {
         edgeIds,
         status: "terminal"
       });
-      world.outcome = { kind: "server-error", status: 502, reason: { key: "trace.upstream.noLive", params: { name: upstream.name } } };
+      world.outcome = {
+        kind: "server-error",
+        status: 502,
+        reason: { key: "trace.upstream.noLive", params: { name: upstream.name } }
+      };
       return;
     }
 
@@ -266,7 +309,11 @@ function findUpstream(world: World, authority: string): UpstreamModel | undefine
 }
 
 function toBackend(server: UpstreamModel["servers"][number]): BackendExpectation {
-  return { address: server.address, weight: server.weight, state: server.down ? "down" : server.backup ? "backup" : "primary" };
+  return {
+    address: server.address,
+    weight: server.weight,
+    state: server.down ? "down" : server.backup ? "backup" : "primary"
+  };
 }
 
 function balancingMessage(upstream: UpstreamModel): Message {
@@ -312,7 +359,14 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
       : { key: "trace.content.tryFilesFallback", params: { target: fallbackArgs ? last : fallbackUri } };
   const hit: Message = { key: "trace.content.tryFilesHit", params: { path: request.uri } };
   const probeDetails: Message[] =
-    probes.length > 0 ? [{ key: "trace.content.tryFiles", params: { candidates: probes.map((probe) => evaluate(probe, world.scope).text).join("  ") } }] : [];
+    probes.length > 0
+      ? [
+          {
+            key: "trace.content.tryFiles",
+            params: { candidates: probes.map((probe) => evaluate(probe, world.scope).text).join("  ") }
+          }
+        ]
+      : [];
 
   const takeFallback = (target: World) => {
     if (code) {
@@ -322,19 +376,29 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
     if (named) {
       const location = target.server.namedLocations.find((candidate) => candidate.pattern === last);
       if (!location) {
-        target.outcome = { kind: "server-error", status: 500, reason: { key: "trace.content.namedMissing", params: { name: last } }, conditional: hit };
+        target.outcome = {
+          kind: "server-error",
+          status: 500,
+          reason: { key: "trace.content.namedMissing", params: { name: last } },
+          conditional: hit
+        };
         return;
       }
       target.pending = { kind: "named", location };
       return;
     }
-    target.pending = { kind: "redirect", uri: fallbackUri.startsWith("/") ? fallbackUri : `/${fallbackUri}`, args: fallbackArgs };
+    target.pending = {
+      kind: "redirect",
+      uri: fallbackUri.startsWith("/") ? fallbackUri : `/${fallbackUri}`,
+      args: fallbackArgs
+    };
   };
 
   const takeHit = (target: World) => resolveStatic(target, queue, hit);
 
   // Files are more likely to exist when the URI carries an extension; otherwise the fallback is the common case.
-  const likelyFile = !request.uri.endsWith("/") && /\.[A-Za-z0-9]{1,8}$/.test(request.uri.slice(request.uri.lastIndexOf("/") + 1));
+  const likelyFile =
+    !request.uri.endsWith("/") && /\.[A-Za-z0-9]{1,8}$/.test(request.uri.slice(request.uri.lastIndexOf("/") + 1));
   const branch = (assumption: Message, take: (target: World) => void) => {
     if (world.forksLeft <= 0 || world.assumedFilesystem) return;
     const clone = cloneWorld(world);
@@ -372,7 +436,8 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
 
   const aliasDirective = findInChain<NginxDirective>(world, chain, "alias");
   const alias = aliasDirective ? evaluate(aliasDirective.args[0] ?? "", world.scope) : undefined;
-  const prefixLength = alias && location && !location.named && !location.kind.startsWith("regex") ? location.pattern.length : 0;
+  const prefixLength =
+    alias && location && !location.named && !location.kind.startsWith("regex") ? location.pattern.length : 0;
   const documentRoot = alias?.text ?? root.text;
   const file = alias ? `${alias.text}${request.uri.slice(prefixLength)}` : `${root.text}${request.uri}`;
   world.scope.documentRoot = documentRoot;
@@ -380,7 +445,9 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
   const indexDirective = inheritedDirective(chain[0], "index", world.model.http);
   const indexFiles = indexDirective ? indexDirective.args : ["index.html"];
   const autoindex = inheritedDirective(chain[0], "autoindex", world.model.http)?.args[0] === "on";
-  const sources = [rootDirective, aliasDirective, indexDirective].filter((item): item is NginxDirective => Boolean(item)).map((item) => item.loc);
+  const sources = [rootDirective, aliasDirective, indexDirective]
+    .filter((item): item is NginxDirective => Boolean(item))
+    .map((item) => item.loc);
 
   world.limitations.push({ key: "trace.limit.filesystem" });
   degrade(world, "medium");
@@ -407,7 +474,11 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
     addStep(world, {
       phase: "content",
       title: { key: "trace.content.directory", params: { uri: request.uri, files: indexFiles.join(", ") } },
-      details: [...details, { key: "trace.content.indexRedirect", params: { file: `${documentRoot}${indexName}`, uri: indexName } }, missing.reason as Message],
+      details: [
+        ...details,
+        { key: "trace.content.indexRedirect", params: { file: `${documentRoot}${indexName}`, uri: indexName } },
+        missing.reason as Message
+      ],
       sources,
       nodeIds
     });
@@ -426,8 +497,15 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
     sources,
     nodeIds
   });
-  world.outcome = { kind: "static", static: { documentRoot, file, indexFiles, autoindex }, conditional: world.conditional ?? { key: "trace.content.otherwiseNotFound" } };
-  otherwise({ key: "trace.static.assumeMissing" }, { kind: "not-found", status: 404, reason: { key: "trace.content.otherwiseNotFound" } });
+  world.outcome = {
+    kind: "static",
+    static: { documentRoot, file, indexFiles, autoindex },
+    conditional: world.conditional ?? { key: "trace.content.otherwiseNotFound" }
+  };
+  otherwise(
+    { key: "trace.static.assumeMissing" },
+    { kind: "not-found", status: 404, reason: { key: "trace.content.otherwiseNotFound" } }
+  );
 }
 
 function splitArgs(target: string): [string, string] {
@@ -479,9 +557,17 @@ export function applyErrorPage(world: World): boolean {
 
   if (target.startsWith("@")) {
     const named = world.server.namedLocations.find((location) => location.pattern === target);
-    addStep(world, { phase: "error-page", title: { key: "trace.errorPage.named", params: { status, target } }, sources: [page.loc] });
+    addStep(world, {
+      phase: "error-page",
+      title: { key: "trace.errorPage.named", params: { status, target } },
+      sources: [page.loc]
+    });
     if (!named) {
-      world.outcome = { kind: "server-error", status: 500, reason: { key: "trace.content.namedMissing", params: { name: target } } };
+      world.outcome = {
+        kind: "server-error",
+        status: 500,
+        reason: { key: "trace.content.namedMissing", params: { name: target } }
+      };
       return false;
     }
     world.pending = { kind: "named", location: named };

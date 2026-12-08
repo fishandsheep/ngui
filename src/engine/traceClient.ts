@@ -44,7 +44,11 @@ function ensureWorker(): Worker | null {
 }
 
 /** Traces a request in the worker; the fallback keeps the interface answerable anywhere it cannot run. */
-export async function traceRequestSafe(config: string, request: RouteRequest, fallback: () => RouteTrace): Promise<TraceResult> {
+export async function traceRequestSafe(
+  config: string,
+  request: RouteRequest,
+  fallback: () => RouteTrace
+): Promise<TraceResult> {
   fallbackRef = fallback;
   const instance = ensureWorker();
   if (!instance) return { trace: fallback() };

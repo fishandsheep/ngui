@@ -17,11 +17,27 @@ export function useTour(theme: Theme, markTourDone: () => void) {
     driverRef.current = driver({
       steps: [
         { popover: { title: t("tour.welcome.title"), description: t("tour.welcome.body") } },
-        { element: ".left-panel", popover: { side: "right" as const, title: t("tour.config.title"), description: t("tour.config.body") } },
-        ...(issuesSelector ? [{ element: issuesSelector, popover: { side: "right" as const, title: t("tour.issues.title"), description: t("tour.issues.body") } }] : []),
-        { element: ".request-bar", popover: { side: "bottom" as const, title: t("tour.request.title"), description: t("tour.request.body") } },
+        {
+          element: ".left-panel",
+          popover: { side: "right" as const, title: t("tour.config.title"), description: t("tour.config.body") }
+        },
+        ...(issuesSelector
+          ? [
+              {
+                element: issuesSelector,
+                popover: { side: "right" as const, title: t("tour.issues.title"), description: t("tour.issues.body") }
+              }
+            ]
+          : []),
+        {
+          element: ".request-bar",
+          popover: { side: "bottom" as const, title: t("tour.request.title"), description: t("tour.request.body") }
+        },
         { element: ".react-flow", popover: { title: t("tour.canvas.title"), description: t("tour.canvas.body") } },
-        { element: ".right-panel", popover: { side: "left" as const, title: t("tour.result.title"), description: t("tour.result.body") } },
+        {
+          element: ".right-panel",
+          popover: { side: "left" as const, title: t("tour.result.title"), description: t("tour.result.body") }
+        },
         { element: ".topbar .menu", popover: { title: t("tour.toolbar.title"), description: t("tour.toolbar.body") } }
       ],
       popoverClass: theme === "light" ? "ngui-tour-popover ngui-tour-light" : "ngui-tour-popover",

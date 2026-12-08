@@ -28,7 +28,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "server.duplicateDefaultServer": "`{listen}` 上有多个 `default_server`，nginx 拒绝启动。",
   "server.duplicateDefaultServer.suggestion": "每个 listen 套接字上只把一个 server 标记为 `default_server`。",
   "server.duplicateListenOptions": "`{listen}` 的套接字选项在多个 server 中设置，nginx 拒绝启动。",
-  "server.duplicateListenOptions.suggestion": "该套接字的 `backlog`、`reuseport` 等套接字选项只在一个 `listen` 上声明。",
+  "server.duplicateListenOptions.suggestion":
+    "该套接字的 `backlog`、`reuseport` 等套接字选项只在一个 `listen` 上声明。",
   "server.invalidServerName": "`{name}` 不是有效的 server name，nginx 拒绝启动。",
   "server.invalidServerName.suggestion": "使用精确名称、位于点边界的通配符（`*.example.com`）或 regex（`~^…$`）。",
   "server.regexNotEvaluable": "regex server name `{name}` 使用了分析无法求值的 PCRE 语法。",
@@ -39,14 +40,19 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "server.listen443WithoutSsl": "`listen {value}` 使用 443 端口却未启用 `ssl`。",
   "server.listen443WithoutSsl.suggestion": "添加 `ssl`，或将此 server 移到其他端口。",
   "server.sslMissingCertificate": "`listen {listen}` 启用了 `ssl` 但未定义 `ssl_certificate`，nginx 拒绝启动。",
-  "server.sslMissingCertificate.suggestion": "在此 server 或 `http` 块中添加 `ssl_certificate` 和 `ssl_certificate_key`。",
+  "server.sslMissingCertificate.suggestion":
+    "在此 server 或 `http` 块中添加 `ssl_certificate` 和 `ssl_certificate_key`。",
   "server.sslMissingCertificateKey": "`ssl_certificate {certificate}` 缺少 `ssl_certificate_key`，nginx 拒绝启动。",
   "server.sslMissingCertificateKey.suggestion": "添加与之匹配的 `ssl_certificate_key`。",
-  "server.catchAllNotDefault": "只有当此 server 是 `{listen}` 的默认 server 时，`server_name {name}` 才起兜底作用。未知主机目前发往 `{other}`。",
-  "server.catchAllNotDefault.suggestion": "在此 server 的 `listen` 上添加 `default_server`，或将兜底处理移至 `{other}`。",
-  "server.noDefaultServer": "没有 server 为 `{listen}` 声明 `default_server`；nginx 会用第一个列出的 server（`{names}`）处理未知主机。",
+  "server.catchAllNotDefault":
+    "只有当此 server 是 `{listen}` 的默认 server 时，`server_name {name}` 才起兜底作用。未知主机目前发往 `{other}`。",
+  "server.catchAllNotDefault.suggestion":
+    "在此 server 的 `listen` 上添加 `default_server`，或将兜底处理移至 `{other}`。",
+  "server.noDefaultServer":
+    "没有 server 为 `{listen}` 声明 `default_server`；nginx 会用第一个列出的 server（`{names}`）处理未知主机。",
   "server.noDefaultServer.suggestion": "用 `listen … default_server` 标记预期的兜底 server，使行为更明确。",
-  "server.returnShadowsRoutes": "`{value}` 在 server 级先于任何 location 执行，发往此 server 的每个请求都会得到该响应。",
+  "server.returnShadowsRoutes":
+    "`{value}` 在 server 级先于任何 location 执行，发往此 server 的每个请求都会得到该响应。",
   "server.returnShadowsRoutes.suggestion": "把 `return` 移入 location，或在其他路由必须可达时用 `if` 保护。",
   "server.containsIf": "server 块中包含 `if` 块。",
   "server.containsIf.suggestion": "建议改用 `map`、location 内的 `return` 或独立的 server；`if` 的语义容易出人意料。",
@@ -58,7 +64,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "location.regexUnanchored": "location `{path}` 中的 regex `{pattern}` 未用 `^` 锚定。",
   "location.regexUnanchored.suggestion": "用 `^` 锚定，nginx 便不必扫描整个 URI。",
   "location.rewriteUnanchored": "`{path}` 中的 rewrite 模式 `{pattern}` 未用 `^` 锚定。",
-  "location.percentInPattern": "location `{path}` 含有 `%`；nginx 用解码后的 URI 与模式比较，`%2F` 永远不会按字面匹配。",
+  "location.percentInPattern":
+    "location `{path}` 含有 `%`；nginx 用解码后的 URI 与模式比较，`%2F` 永远不会按字面匹配。",
   "location.percentInPattern.suggestion": "改写为解码后的字符（例如用 `/` 而非 `%2F`）。",
   "location.containsIf": "location `{path}` 中包含 `if` 块。",
   "location.containsIf.suggestion": "建议改用 `map`、`try_files` 或独立的 location；`if` 的语义容易出人意料。",
@@ -74,7 +81,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "pass.noUpstreamBlock.suggestion": "若想指向一组后端，请定义 `upstream {target}`；否则这就是直连主机。",
   "pass.uriInRegexLocation": "regex location `{path}` 内的 `proxy_pass {target}` 带有 URI 部分，nginx 拒绝启动。",
   "pass.uriInRegexLocation.suggestion": "去掉 URI 部分，或改用变量，例如 `http://$upstream$uri`。",
-  "pass.variableWithoutResolver": "`{directive}` 使用了 `{variable}` 而未配置 `resolver`；除非该值是 upstream 组名，否则 nginx 返回 500。",
+  "pass.variableWithoutResolver":
+    "`{directive}` 使用了 `{variable}` 而未配置 `resolver`；除非该值是 upstream 组名，否则 nginx 返回 500。",
   "pass.variableWithoutResolver.suggestion": "添加 `resolver`，或让该变量来自由已知 upstream 名称构成的 `map`。",
   "upstream.empty": "upstream `{name}` 没有 `server` 条目，发往它的请求都会得到 502。",
   "upstream.empty.suggestion": "至少添加一个 `server`，或删除该 upstream。",
@@ -109,9 +117,11 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.server.wildcard": "主机 `{host}` 匹配通配符名称 `{name}`。",
   "trace.server.regex": "主机 `{host}` 匹配 regex 名称 `{name}`。",
   "trace.server.defaultFlag": "没有名称匹配 `{host}`；此 server 是该套接字的 `default_server`。",
-  "trace.server.firstListed": "没有名称匹配 `{host}` 且没有声明 `default_server`，因此使用第一个列出的 server（`{names}`）。",
+  "trace.server.firstListed":
+    "没有名称匹配 `{host}` 且没有声明 `default_server`，因此使用第一个列出的 server（`{names}`）。",
   "trace.server.noHost": "请求未携带 Host，使用默认 server（`{names}`）。",
-  "trace.server.peers": (p) => (p.count === 1 ? "该套接字上只有这一个 server。" : `共 ${p.count} 个 server 共用该套接字。`),
+  "trace.server.peers": (p) =>
+    p.count === 1 ? "该套接字上只有这一个 server。" : `共 ${p.count} 个 server 共用该套接字。`,
   "trace.server.regexNotEvaluable": "regex server name `{name}` 无法求值，按不匹配处理。",
   "trace.server.addressDependent": "绑定到具体地址的 server（`{names}`）未纳入考虑；假定请求到达的是通配监听。",
   "trace.server.sslMismatchHttps": "这是明文 HTTP 监听，无法在此处理 TLS 请求。",
@@ -126,7 +136,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.location.prefixPriority": "`location ^~ {pattern}` 是最长前缀，跳过 regex。",
   "trace.location.regex": "第一个匹配的 regex：`location {modifiers} {pattern}`。",
   "trace.location.regexChecked": "未匹配的 regex：{patterns}。",
-  "trace.location.regexNone": (p) => (p.count === 0 ? "没有可求值的 regex location。" : `${p.count} 个 regex location 未匹配：${p.patterns}`),
+  "trace.location.regexNone": (p) =>
+    p.count === 0 ? "没有可求值的 regex location。" : `${p.count} 个 regex location 未匹配：${p.patterns}`,
   "trace.location.regexSkipped": "由于 `^~`，以下 regex location 未被检查：{patterns}。",
   "trace.location.none": "没有 location 匹配，nginx 应用 server 级配置。",
   "trace.location.autoRedirect": "`location {pattern}` 以 `/` 结尾且做代理，nginx 返回 301 到 `{location}`。",
@@ -179,7 +190,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.upstream.uriVariable": "`{directive}` 含有变量和 URI 部分，`{uri}` 按原样发送。",
   "trace.upstream.noUpstream": "`{target}` 没有 `upstream` 块，nginx 将其作为主机名解析。",
   "trace.upstream.targetUnknown": "目标取决于未知值（{vars}）。",
-  "trace.upstream.resolver": "`{directive}` 使用了变量；没有 `resolver` 时，除非该值是 upstream 组名，否则 nginx 返回 500。",
+  "trace.upstream.resolver":
+    "`{directive}` 使用了变量；没有 `resolver` 时，除非该值是 upstream 组名，否则 nginx 返回 500。",
   "trace.upstream.roundRobin": (p) => `轮询会在 ${p.count} 个可用后端中选择一个。`,
   "trace.upstream.ipHash": (p) => `\`ip_hash\` 根据客户端 IP 选择后端；共 ${p.count} 个可用。`,
   "trace.upstream.hash": "`hash {key}` 根据哈希后的 key 选择后端；共 {count} 个可用。",
@@ -210,7 +222,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.summary.rejected": "{request} → 被拒绝并返回 {status}",
   "trace.summary.unknown": "{request} → 无法静态判定结果",
   "trace.limit.incomplete": "配置存在解析错误，部分内容未纳入分析。",
-  "trace.limit.cycle": "这些步骤会无限重复；nginx 在 {limit} 次 URI 变更后放弃并返回 500（`rewrite or internal redirection cycle`）。",
+  "trace.limit.cycle":
+    "这些步骤会无限重复；nginx 在 {limit} 次 URI 变更后放弃并返回 500（`rewrite or internal redirection cycle`）。",
   "trace.static.assumeMissing": "假设该文件不存在。",
   "trace.static.assumeNoIndex": "假设不存在 index 文件。",
   "trace.tryFiles.assumeMissing": "假设被探测的路径都不存在。",

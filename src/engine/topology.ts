@@ -1,5 +1,14 @@
 import { hash, type NginxBlock, type NginxDirective, type ParsedSource, type SourceLocation } from "./ast";
-import { directiveRouteNodeId, edgeId, entryNodeId, locationNodeId, serverNodeId, targetNodeId, upstreamNodeId, variableNodeId } from "./ids";
+import {
+  directiveRouteNodeId,
+  edgeId,
+  entryNodeId,
+  locationNodeId,
+  serverNodeId,
+  targetNodeId,
+  upstreamNodeId,
+  variableNodeId
+} from "./ids";
 import type { ConfigModel, LocationModel } from "./model";
 import { PASS_DIRECTIVES, ROUTE_DIRECTIVES, firstVariable, upstreamName } from "./directives";
 import type { ConfigIssue, NginxReport, TopologyEdge, TopologyEdgeType, TopologyGraph, TopologyNode } from "./types";
@@ -17,7 +26,14 @@ export function buildTopologyGraph(model: ConfigModel, parsed: ParsedSource, iss
   const addNode = (node: TopologyNode) => {
     if (!nodes.has(node.id)) nodes.set(node.id, node);
   };
-  const addEdge = (source: string, target: string, type: TopologyEdgeType, label: string, directive?: NginxDirective, location?: SourceLocation) => {
+  const addEdge = (
+    source: string,
+    target: string,
+    type: TopologyEdgeType,
+    label: string,
+    directive?: NginxDirective,
+    location?: SourceLocation
+  ) => {
     const id = edgeId(source, target, label);
     if (edges.has(id)) return;
     edges.set(id, {
@@ -45,7 +61,11 @@ export function buildTopologyGraph(model: ConfigModel, parsed: ParsedSource, iss
       });
       for (const backend of upstream.servers) {
         const id = `backend-${hash(`${upstream.name}-${backend.address}`)}-${backend.directive.id}`;
-        const flags = [backend.down ? "down" : "", backend.backup ? "backup" : "", backend.weight !== 1 ? `weight=${backend.weight}` : ""].filter(Boolean);
+        const flags = [
+          backend.down ? "down" : "",
+          backend.backup ? "backup" : "",
+          backend.weight !== 1 ? `weight=${backend.weight}` : ""
+        ].filter(Boolean);
         addNode({
           id,
           type: "target",
@@ -122,7 +142,8 @@ export function buildTopologyGraph(model: ConfigModel, parsed: ParsedSource, iss
     }
 
     connectDirectives(server.directive, serverId, model, addNode, addEdge);
-    for (const location of server.locations) connectLocation(location, serverId, server.id, true, model, addNode, addEdge);
+    for (const location of server.locations)
+      connectLocation(location, serverId, server.id, true, model, addNode, addEdge);
   }
 
   const graphNodes = [...nodes.values()];
@@ -133,8 +154,12 @@ export function buildTopologyGraph(model: ConfigModel, parsed: ParsedSource, iss
     edges: graphEdges,
     issues: issues.map((issue) => ({
       ...issue,
-      relatedNodeIds: graphNodes.filter((node) => relates(node.directiveIds, node.source, issue)).map((node) => node.id),
-      relatedEdgeIds: graphEdges.filter((edge) => relates(edge.directiveIds, edge.sourceLocation, issue)).map((edge) => edge.id)
+      relatedNodeIds: graphNodes
+        .filter((node) => relates(node.directiveIds, node.source, issue))
+        .map((node) => node.id),
+      relatedEdgeIds: graphEdges
+        .filter((edge) => relates(edge.directiveIds, edge.sourceLocation, issue))
+        .map((edge) => edge.id)
     })),
     source: describeSource(parsed)
   };
@@ -147,7 +172,14 @@ function connectLocation(
   topLevel: boolean,
   model: ConfigModel,
   addNode: (node: TopologyNode) => void,
-  addEdge: (source: string, target: string, type: TopologyEdgeType, label: string, directive?: NginxDirective, location?: SourceLocation) => void
+  addEdge: (
+    source: string,
+    target: string,
+    type: TopologyEdgeType,
+    label: string,
+    directive?: NginxDirective,
+    location?: SourceLocation
+  ) => void
 ) {
   const id = locationNodeId(location);
   addNode({
@@ -171,7 +203,14 @@ function connectDirectives(
   parentId: string,
   model: ConfigModel,
   addNode: (node: TopologyNode) => void,
-  addEdge: (source: string, target: string, type: TopologyEdgeType, label: string, directive?: NginxDirective, location?: SourceLocation) => void
+  addEdge: (
+    source: string,
+    target: string,
+    type: TopologyEdgeType,
+    label: string,
+    directive?: NginxDirective,
+    location?: SourceLocation
+  ) => void
 ) {
   for (const child of block.children) {
     // Directives inside `if` blocks route requests too; they hang off the enclosing block.
@@ -201,7 +240,9 @@ function connectDirectives(
       const variableId = variableNodeId(model, child, variable);
       // A `map` decides the value: every upstream it can produce is a possible next hop.
       for (const map of model.maps.filter((candidate) => candidate.target === `$${variable}`)) {
-        for (const value of new Set(map.entries.map((entry) => entry.value.replace(/^https?:\/\//, "").split("/")[0]))) {
+        for (const value of new Set(
+          map.entries.map((entry) => entry.value.replace(/^https?:\/\//, "").split("/")[0])
+        )) {
           const upstream = model.upstreams.get(value)?.[0];
           if (upstream) addEdge(parentId, upstreamNodeId(upstream), "dynamic", child.name, child);
         }
@@ -218,7 +259,16 @@ function connectDirectives(
       });
       addEdge(parentId, variableId, "dynamic", child.name, child);
       const targetId = targetNodeId(child, target);
-      addNode({ id: targetId, type: "target", label: target, subtitle: child.name, source: child.loc, raw: child.raw, confidence: "low", directiveIds: [child.id] });
+      addNode({
+        id: targetId,
+        type: "target",
+        label: target,
+        subtitle: child.name,
+        source: child.loc,
+        raw: child.raw,
+        confidence: "low",
+        directiveIds: [child.id]
+      });
       addEdge(variableId, targetId, "dynamic", "resolves", child);
       continue;
     }
@@ -229,7 +279,15 @@ function connectDirectives(
       continue;
     }
     const targetId = targetNodeId(child, target);
-    addNode({ id: targetId, type: "target", label: target || child.name, subtitle: child.name, source: child.loc, raw: child.raw, directiveIds: [child.id] });
+    addNode({
+      id: targetId,
+      type: "target",
+      label: target || child.name,
+      subtitle: child.name,
+      source: child.loc,
+      raw: child.raw,
+      directiveIds: [child.id]
+    });
     addEdge(parentId, targetId, "flow", child.name, child);
   }
 }
@@ -241,7 +299,13 @@ function summarizeArgs(directive: NginxDirective) {
 
 function relates(directiveIds: string[] | undefined, source: SourceLocation | undefined, issue: ConfigIssue) {
   if (directiveIds?.some((id) => issue.directiveIds?.includes(id))) return true;
-  return Boolean(source && issue.loc && source.line === issue.loc.line && source.column === issue.loc.column && source.file === issue.loc.file);
+  return Boolean(
+    source &&
+    issue.loc &&
+    source.line === issue.loc.line &&
+    source.column === issue.loc.column &&
+    source.file === issue.loc.file
+  );
 }
 
 function describeSource(parsed: ParsedSource): TopologyGraph["source"] {
@@ -265,10 +329,18 @@ function describeSource(parsed: ParsedSource): TopologyGraph["source"] {
     if (diagnostic.kind === "syntax-ok") nginx.syntaxOk = true;
     if (diagnostic.kind === "test-passed") nginx.testPassed = true;
     if (diagnostic.kind === "message" || diagnostic.kind === "test-failed") {
-      nginx.messages.push({ level: diagnostic.level, text: diagnostic.text, file: diagnostic.file, fileLine: diagnostic.fileLine, line: diagnostic.line });
+      nginx.messages.push({
+        level: diagnostic.level,
+        text: diagnostic.text,
+        file: diagnostic.file,
+        fileLine: diagnostic.fileLine,
+        line: diagnostic.line
+      });
     }
   }
-  const failed = nginx.messages.some((message) => message.level && ["emerg", "alert", "crit", "error"].includes(message.level)) || parsed.diagnostics.some((item) => item.kind === "test-failed");
+  const failed =
+    nginx.messages.some((message) => message.level && ["emerg", "alert", "crit", "error"].includes(message.level)) ||
+    parsed.diagnostics.some((item) => item.kind === "test-failed");
   nginx.status = failed ? "failed" : nginx.syntaxOk || nginx.testPassed ? "passed" : "not-included";
 
   return { files, lineCount, truncated: parsed.truncated, nginx };

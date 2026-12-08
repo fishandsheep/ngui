@@ -38,7 +38,10 @@ const directiveKeywords = new Set([
 const highlightDurationMs = 1400;
 const fallbackLineHeight = 20;
 
-export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor({ value, onChange, label = "Nginx configuration" }, ref) {
+export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
+  { value, onChange, label = "Nginx configuration" },
+  ref
+) {
   const editorId = useId();
   const gutterRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLPreElement>(null);
@@ -70,7 +73,10 @@ export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function
 
         const style = window.getComputedStyle(textarea);
         const lineHeight = resolveLineHeight(style);
-        const targetScrollTop = Math.max(0, (line - 1) * lineHeight - Math.max(0, textarea.clientHeight / 2 - lineHeight));
+        const targetScrollTop = Math.max(
+          0,
+          (line - 1) * lineHeight - Math.max(0, textarea.clientHeight / 2 - lineHeight)
+        );
         textarea.scrollTop = targetScrollTop;
         if (gutterRef.current) gutterRef.current.scrollTop = targetScrollTop;
         highlight.scrollTop = targetScrollTop;
@@ -171,7 +177,8 @@ function renderWord(word: string) {
 function renderToken(token: string) {
   const escaped = escapeHtml(token);
   if (token.startsWith("$")) return `<span class="tok-variable">${escaped}</span>`;
-  if (/^(https?:\/\/|grpc:\/\/|unix:)/.test(token) || /^["']/.test(token)) return `<span class="tok-target">${escaped}</span>`;
+  if (/^(https?:\/\/|grpc:\/\/|unix:)/.test(token) || /^["']/.test(token))
+    return `<span class="tok-target">${escaped}</span>`;
   if (/^[{};]$/.test(token)) return `<span class="tok-punct">${escaped}</span>`;
   return escaped;
 }

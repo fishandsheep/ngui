@@ -32,14 +32,29 @@ export function locationText(location: SourceLocation): string {
 }
 
 export function locationTitle(location: SourceLocation): string {
-  return location.file ? `${location.file}:${location.fileLine ?? location.line} (output line ${location.line})` : `line ${location.line}`;
+  return location.file
+    ? `${location.file}:${location.fileLine ?? location.line} (output line ${location.line})`
+    : `line ${location.line}`;
 }
 
 /** Non-interactive when no jump handler is given (e.g. inside an already clickable row). */
-export function SourceChip({ location, onJump, children }: { location: SourceLocation; onJump?: (line: number) => void; children?: ReactNode }) {
+export function SourceChip({
+  location,
+  onJump,
+  children
+}: {
+  location: SourceLocation;
+  onJump?: (line: number) => void;
+  children?: ReactNode;
+}) {
   if (!onJump) return <span className="source-chip">{children ?? locationText(location)}</span>;
   return (
-    <button type="button" className="source-chip" title="Jump to the configuration line" onClick={() => onJump(location.line)}>
+    <button
+      type="button"
+      className="source-chip"
+      title="Jump to the configuration line"
+      onClick={() => onJump(location.line)}
+    >
       {children ?? locationText(location)}
     </button>
   );

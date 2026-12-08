@@ -18,9 +18,7 @@ assignees: ""
 
 ## Expected behavior
 
-
 ## Actual behavior
-
 
 ## Environment
 

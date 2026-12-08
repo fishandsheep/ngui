@@ -166,7 +166,8 @@ export const uiZh: Partial<Record<MessageKey, MessageTemplate>> = {
 
   // --- Guided tour -------------------------------------------------------------------------
   "tour.welcome.title": "欢迎使用 Nginx UI",
-  "tour.welcome.body": "本地的 nginx 路由工作台：在左侧粘贴 `nginx -T` 输出，在画布上方的输入栏中追踪请求，在右侧查看结果。",
+  "tour.welcome.body":
+    "本地的 nginx 路由工作台：在左侧粘贴 `nginx -T` 输出，在画布上方的输入栏中追踪请求，在右侧查看结果。",
   "tour.config.title": "配置编辑器",
   "tour.config.body": "粘贴或上传你的 `nginx -T` 输出。拓扑、检查和追踪会随输入实时更新。任何内容都不会离开此浏览器。",
   "tour.issues.title": "问题",
@@ -176,7 +177,8 @@ export const uiZh: Partial<Record<MessageKey, MessageTemplate>> = {
   "tour.canvas.title": "拓扑画布",
   "tour.canvas.body": "拖动节点、缩放、使用小地图。开启实时追踪时，被追踪的路由会一直保持高亮。",
   "tour.result.title": "路由结果",
-  "tour.result.body": "每一步都自带解释：为什么是这个 server 匹配、哪个 location 胜出、后端会收到什么 — 并附来源与置信度。",
+  "tour.result.body":
+    "每一步都自带解释：为什么是这个 server 匹配、哪个 location 胜出、后端会收到什么 — 并附来源与置信度。",
   "tour.toolbar.title": "工具栏",
   "tour.toolbar.body": "切换语言或主题，导出 JSON 或 PNG，并重看本教程。",
   "tour.next": "下一步",

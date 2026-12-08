@@ -11,8 +11,7 @@ import type { RouteRequest } from "./types";
 export type WorkerRequest = { kind: "trace"; id: number; config: string; request: RouteRequest } | { kind: "warmup" };
 
 export type WorkerResponse =
-  | { kind: "trace"; id: number; traceJson: string }
-  | { kind: "error"; id: number; message: string };
+  { kind: "trace"; id: number; traceJson: string } | { kind: "error"; id: number; message: string };
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const data = event.data;
@@ -23,7 +22,11 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     const response: WorkerResponse = { kind: "trace", id: data.id, traceJson: JSON.stringify(trace) };
     (self as unknown as Worker).postMessage(response);
   } catch (error) {
-    const response: WorkerResponse = { kind: "error", id: data.id, message: error instanceof Error ? error.message : String(error) };
+    const response: WorkerResponse = {
+      kind: "error",
+      id: data.id,
+      message: error instanceof Error ? error.message : String(error)
+    };
     (self as unknown as Worker).postMessage(response);
   }
 };

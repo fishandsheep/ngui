@@ -107,7 +107,8 @@ export function runRewrite(world: World, directives: NginxNode[], scope: "server
 export function conditionArgs(block: NginxBlock) {
   const args = [...block.args];
   if (args.length > 0 && args[0].startsWith("(")) args[0] = args[0].slice(1);
-  if (args.length > 1 && args[args.length - 1].endsWith(")")) args[args.length - 1] = args[args.length - 1].slice(0, -1);
+  if (args.length > 1 && args[args.length - 1].endsWith(")"))
+    args[args.length - 1] = args[args.length - 1].slice(0, -1);
   return args.filter((arg) => arg !== "");
 }
 
@@ -186,13 +187,20 @@ function applyRewrite(world: World, node: NginxDirective, run: RewriteRun): Rewr
   if (!value.known) {
     world.limitations.push({ key: "trace.limit.runtime", params: { value: unknown } });
     run.details.push({ key: "trace.rewrite.unknownTarget", params: { pattern, value: unknown } });
-    world.outcome = { kind: "unknown", reason: { key: "trace.rewrite.unknownTarget", params: { pattern, value: unknown } } };
+    world.outcome = {
+      kind: "unknown",
+      reason: { key: "trace.rewrite.unknownTarget", params: { pattern, value: unknown } }
+    };
     return "terminal";
   }
 
   if (!value.text) {
     run.details.push({ key: "trace.rewrite.emptyUri", params: { pattern } });
-    world.outcome = { kind: "server-error", status: 500, reason: { key: "trace.rewrite.emptyUri", params: { pattern } } };
+    world.outcome = {
+      kind: "server-error",
+      status: 500,
+      reason: { key: "trace.rewrite.emptyUri", params: { pattern } }
+    };
     return "terminal";
   }
 
@@ -250,15 +258,30 @@ function applyReturn(world: World, node: NginxDirective, run: RewriteRun): Rewri
   }
 
   if (status >= 300 && status < 400) {
-    run.details.push(value.text ? { key: "trace.return.redirect", params: { status, location: value.text } } : { key: "trace.return.status", params: { status } });
+    run.details.push(
+      value.text
+        ? { key: "trace.return.redirect", params: { status, location: value.text } }
+        : { key: "trace.return.status", params: { status } }
+    );
     world.outcome = { kind: "redirect", status, location: value.text };
     return "terminal";
   }
 
   world.hasCustomBody = Boolean(text);
-  run.details.push(text ? { key: "trace.return.body", params: { status } } : { key: "trace.return.status", params: { status } });
+  run.details.push(
+    text ? { key: "trace.return.body", params: { status } } : { key: "trace.return.status", params: { status } }
+  );
   world.outcome = {
-    kind: status >= 500 ? "server-error" : status === 403 ? "forbidden" : status === 404 ? "not-found" : status >= 400 ? "rejected" : "return",
+    kind:
+      status >= 500
+        ? "server-error"
+        : status === 403
+          ? "forbidden"
+          : status === 404
+            ? "not-found"
+            : status >= 400
+              ? "rejected"
+              : "return",
     status,
     ...(text ? { body: value.text } : {})
   };

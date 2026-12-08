@@ -39,7 +39,17 @@ export function DetailPanel({ trace, graph, selection, onStep, onJump, onCopy }:
   );
 }
 
-function RouteResult({ trace, onStep, onJump, onCopy }: { trace?: RouteTrace; onStep: (step: RouteStep) => void; onJump: (line: number) => void; onCopy: (text: string) => void }) {
+function RouteResult({
+  trace,
+  onStep,
+  onJump,
+  onCopy
+}: {
+  trace?: RouteTrace;
+  onStep: (step: RouteStep) => void;
+  onJump: (line: number) => void;
+  onCopy: (text: string) => void;
+}) {
   const { t, message } = useI18n();
 
   if (!trace) {
@@ -52,13 +62,25 @@ function RouteResult({ trace, onStep, onJump, onCopy }: { trace?: RouteTrace; on
   }
 
   return (
-    <section className={`route-result route-result--${trace.outcome.kind} confidence-${trace.confidence}`} aria-label={t("route.result")}>
+    <section
+      className={`route-result route-result--${trace.outcome.kind} confidence-${trace.confidence}`}
+      aria-label={t("route.result")}
+    >
       <div className="route-result__header">
         <h2>{t("route.result")}</h2>
-        <span className={`confidence-badge confidence-${trace.confidence}`} title={t(CONFIDENCE_HELP_KEYS[trace.confidence])}>
+        <span
+          className={`confidence-badge confidence-${trace.confidence}`}
+          title={t(CONFIDENCE_HELP_KEYS[trace.confidence])}
+        >
           {t("route.confidence")}: {t(CONFIDENCE_KEYS[trace.confidence])}
         </span>
-        <button type="button" className="route-result__copy" aria-label={t("route.copyTrace")} title={t("route.copyTrace")} onClick={() => onCopy(copyableTrace(trace, message))}>
+        <button
+          type="button"
+          className="route-result__copy"
+          aria-label={t("route.copyTrace")}
+          title={t("route.copyTrace")}
+          onClick={() => onCopy(copyableTrace(trace, message))}
+        >
           <Copy size={14} aria-hidden="true" />
           <span>{t("route.copyTraceShort")}</span>
         </button>
@@ -66,7 +88,9 @@ function RouteResult({ trace, onStep, onJump, onCopy }: { trace?: RouteTrace; on
       <p className="route-result__summary">
         <MessageText text={message(trace.summary)} />
       </p>
-      {trace.outcome.status ? <span className="route-result__status">{t("route.status", { status: trace.outcome.status })}</span> : null}
+      {trace.outcome.status ? (
+        <span className="route-result__status">{t("route.status", { status: trace.outcome.status })}</span>
+      ) : null}
       {trace.outcome.conditional ? (
         <p className="route-result__conditional">
           <strong>{t("route.conditional")}:</strong> <MessageText text={message(trace.outcome.conditional)} />
@@ -113,7 +137,10 @@ function RouteResult({ trace, onStep, onJump, onCopy }: { trace?: RouteTrace; on
           </summary>
           <ul>
             {trace.alternatives.map((alternative, index) => (
-              <li key={`${alternative.summary.key}-${index}`} className={`route-alternative confidence-${alternative.confidence}`}>
+              <li
+                key={`${alternative.summary.key}-${index}`}
+                className={`route-alternative confidence-${alternative.confidence}`}
+              >
                 <MessageText text={message(alternative.summary)} />
                 {alternative.assumptions.map((assumption, index) => (
                   <MessageText key={index} text={message(assumption)} className="route-alternative__assumption" />
@@ -187,7 +214,15 @@ function ProxyOutcome({ trace }: { trace: RouteTrace }) {
   );
 }
 
-function NodeDetails({ node, graph, onJump }: { node: TopologyNode; graph: TopologyGraph; onJump: (line: number) => void }) {
+function NodeDetails({
+  node,
+  graph,
+  onJump
+}: {
+  node: TopologyNode;
+  graph: TopologyGraph;
+  onJump: (line: number) => void;
+}) {
   const { t } = useI18n();
   const nodesById = new Map(graph.nodes.map((candidate) => [candidate.id, candidate]));
   const connections = graph.edges
@@ -204,8 +239,16 @@ function NodeDetails({ node, graph, onJump }: { node: TopologyNode; graph: Topol
       <span className="detail-kind">{node.type}</span>
       <h2>{node.label}</h2>
       {node.subtitle ? <p className="node-details__subtitle">{node.subtitle}</p> : null}
-      {node.location ? <p className="node-details__match">{t("details.location")}: {node.location.kind} {node.location.pattern}</p> : null}
-      {node.confidence ? <p className={`confidence-note confidence-${node.confidence}`}>{t("details.confidence")}: {t(CONFIDENCE_KEYS[node.confidence])}</p> : null}
+      {node.location ? (
+        <p className="node-details__match">
+          {t("details.location")}: {node.location.kind} {node.location.pattern}
+        </p>
+      ) : null}
+      {node.confidence ? (
+        <p className={`confidence-note confidence-${node.confidence}`}>
+          {t("details.confidence")}: {t(CONFIDENCE_KEYS[node.confidence])}
+        </p>
+      ) : null}
       {node.source ? (
         <p className="node-details__source">
           <SourceChip location={node.source} onJump={onJump} />
@@ -217,7 +260,8 @@ function NodeDetails({ node, graph, onJump }: { node: TopologyNode; graph: Topol
           <ul>
             {connections.map(({ edge, outgoing, other }) => (
               <li key={edge.id}>
-                <span className="edge-label">{edge.label}</span> {outgoing ? "→" : "←"} {other?.label ?? (outgoing ? edge.target : edge.source)}
+                <span className="edge-label">{edge.label}</span> {outgoing ? "→" : "←"}{" "}
+                {other?.label ?? (outgoing ? edge.target : edge.source)}
               </li>
             ))}
           </ul>

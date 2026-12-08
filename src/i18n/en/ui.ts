@@ -161,17 +161,23 @@ export const uiEn = {
 
   // --- Guided tour -------------------------------------------------------------------------
   "tour.welcome.title": "Welcome to Nginx UI",
-  "tour.welcome.body": "A local workbench for nginx routing: paste `nginx -T` output on the left, trace a request in the bar above the canvas, and read the result on the right.",
+  "tour.welcome.body":
+    "A local workbench for nginx routing: paste `nginx -T` output on the left, trace a request in the bar above the canvas, and read the result on the right.",
   "tour.config.title": "Configuration editor",
-  "tour.config.body": "Paste or upload your `nginx -T` output. The topology, checks, and trace update as you type. Nothing leaves this browser.",
+  "tour.config.body":
+    "Paste or upload your `nginx -T` output. The topology, checks, and trace update as you type. Nothing leaves this browser.",
   "tour.issues.title": "Issues",
-  "tour.issues.body": "Parse errors and configuration checks, each linked to its line in the editor. Click one to jump there.",
+  "tour.issues.body":
+    "Parse errors and configuration checks, each linked to its line in the editor. Click one to jump there.",
   "tour.request.title": "Request bar",
-  "tour.request.body": "Paste any request — a full URL, `host:port/path`, or just a path — and see step by step how nginx would route it.",
+  "tour.request.body":
+    "Paste any request — a full URL, `host:port/path`, or just a path — and see step by step how nginx would route it.",
   "tour.canvas.title": "Topology canvas",
-  "tour.canvas.body": "Drag nodes, zoom, and use the minimap. While live tracing is on, the traced route stays highlighted.",
+  "tour.canvas.body":
+    "Drag nodes, zoom, and use the minimap. While live tracing is on, the traced route stays highlighted.",
   "tour.result.title": "Route result",
-  "tour.result.body": "Every step explains itself: why this server matched, which location won, what the backend receives — with sources and confidence.",
+  "tour.result.body":
+    "Every step explains itself: why this server matched, which location won, what the backend receives — with sources and confidence.",
   "tour.toolbar.title": "Toolbar",
   "tour.toolbar.body": "Switch language or theme, export JSON or PNG, and replay this tour.",
   "tour.next": "Next",

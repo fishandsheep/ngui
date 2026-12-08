@@ -228,7 +228,10 @@ export function translatePcre(pattern: string): Translation {
   return { source: out, flags, translated, unsupported: false };
 }
 
-function translateBackreference(pattern: string, index: number): { text: string; length: number } | "unsupported" | null {
+function translateBackreference(
+  pattern: string,
+  index: number
+): { text: string; length: number } | "unsupported" | null {
   const rest = pattern.slice(index);
   const braced = rest.match(/^\\[gk]\{([^}]+)\}/);
   if (braced) {
@@ -282,7 +285,10 @@ function translateEscape(letter: string, inClass: boolean): EscapeResult {
   }
 }
 
-function translateClass(pattern: string, start: number): { source: string; next: number; translated: boolean; unsupported: boolean } {
+function translateClass(
+  pattern: string,
+  start: number
+): { source: string; next: number; translated: boolean; unsupported: boolean } {
   let index = start + 1;
   let negated = false;
   let content = "";
@@ -301,12 +307,14 @@ function translateClass(pattern: string, start: number): { source: string; next:
 
   while (index < pattern.length) {
     const char = pattern[index];
-    if (char === "]") return { source: `[${negated ? "^" : ""}${content}]`, next: index + 1, translated, unsupported: false };
+    if (char === "]")
+      return { source: `[${negated ? "^" : ""}${content}]`, next: index + 1, translated, unsupported: false };
 
     const posix = pattern.slice(index).match(/^\[:(\^?)([a-z]+):\]/);
     if (posix) {
       const body = POSIX_CLASSES[posix[2]];
-      if (!body || (posix[1] && (negated || content))) return { source: "", next: index, translated, unsupported: true };
+      if (!body || (posix[1] && (negated || content)))
+        return { source: "", next: index, translated, unsupported: true };
       if (posix[1]) negated = true;
       content += body;
       translated = true;

@@ -17,8 +17,8 @@ Single-context repo:
 /
 ├── CONTEXT.md
 ├── docs/adr/
-│   ├── 0001-example-decision.md
-│   └── 0002-another-decision.md
+│ ├── 0001-example-decision.md
+│ └── 0002-another-decision.md
 └── src/
 
 ## Use the glossary's vocabulary

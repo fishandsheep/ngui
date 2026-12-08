@@ -210,7 +210,12 @@ http {
 export const examples: ExampleConfig[] = [
   { id: "classic", name: "example.classic", description: "example.classic.description", config: classic },
   { id: "spa", name: "example.spa", description: "example.spa.description", config: spa },
-  { id: "microservices", name: "example.microservices", description: "example.microservices.description", config: microservices },
+  {
+    id: "microservices",
+    name: "example.microservices",
+    description: "example.microservices.description",
+    config: microservices
+  },
   { id: "broken", name: "example.broken", description: "example.broken.description", config: broken }
 ];
 

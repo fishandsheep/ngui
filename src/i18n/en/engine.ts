@@ -21,7 +21,8 @@ export const engineEn = {
   "nginx.testFailed": "nginx reported that the configuration test failed: {message}",
 
   // --- Source ---------------------------------------------------------------------------
-  "source.includesNotExpanded": "`include {path}` is not expanded. Paste the output of `nginx -T`, which contains every included file.",
+  "source.includesNotExpanded":
+    "`include {path}` is not expanded. Paste the output of `nginx -T`, which contains every included file.",
   "source.includesNotExpanded.suggestion": "Run `nginx -T` on the server and paste its complete output.",
   "core.duplicateBlock": "More than one `{name}` block; nginx refuses to start (`duplicate`).",
   "core.duplicateBlock.suggestion": "Merge the `{name}` blocks into one.",
@@ -36,58 +37,83 @@ export const engineEn = {
   "server.duplicateDefaultServer": "`{listen}` has more than one `default_server`; nginx refuses to start.",
   "server.duplicateDefaultServer.suggestion": "Mark only one server per listen socket as `default_server`.",
   "server.duplicateListenOptions": "`{listen}` sets socket options in more than one server; nginx refuses to start.",
-  "server.duplicateListenOptions.suggestion": "Declare socket options such as `backlog` or `reuseport` on a single `listen` for this socket.",
+  "server.duplicateListenOptions.suggestion":
+    "Declare socket options such as `backlog` or `reuseport` on a single `listen` for this socket.",
   "server.invalidServerName": "`{name}` is not a valid server name; nginx refuses to start.",
-  "server.invalidServerName.suggestion": "Use an exact name, a wildcard at a dot boundary (`*.example.com`), or a regex (`~^…$`).",
+  "server.invalidServerName.suggestion":
+    "Use an exact name, a wildcard at a dot boundary (`*.example.com`), or a regex (`~^…$`).",
   "server.regexNotEvaluable": "Regex server name `{name}` uses PCRE syntax the analysis cannot evaluate.",
-  "server.regexRisky": "Regex server name `{name}` has nested unbounded quantifiers and may backtrack catastrophically.",
+  "server.regexRisky":
+    "Regex server name `{name}` has nested unbounded quantifiers and may backtrack catastrophically.",
   "server.regexUnanchored": "Regex server name `{name}` is not anchored with `^`.",
   "server.duplicateServerName": "`{name}` is defined again on the same listen socket; nginx ignores this one.",
   "server.duplicateServerName.suggestion": "Keep one server per name and listen socket.",
   "server.listen443WithoutSsl": "`listen {value}` uses port 443 without `ssl`.",
   "server.listen443WithoutSsl.suggestion": "Add `ssl`, or move this server to another port.",
-  "server.sslMissingCertificate": "`listen {listen}` enables `ssl` but no `ssl_certificate` is defined; nginx refuses to start.",
-  "server.sslMissingCertificate.suggestion": "Add `ssl_certificate` and `ssl_certificate_key` to this server or the `http` block.",
-  "server.sslMissingCertificateKey": "`ssl_certificate {certificate}` has no `ssl_certificate_key`; nginx refuses to start.",
+  "server.sslMissingCertificate":
+    "`listen {listen}` enables `ssl` but no `ssl_certificate` is defined; nginx refuses to start.",
+  "server.sslMissingCertificate.suggestion":
+    "Add `ssl_certificate` and `ssl_certificate_key` to this server or the `http` block.",
+  "server.sslMissingCertificateKey":
+    "`ssl_certificate {certificate}` has no `ssl_certificate_key`; nginx refuses to start.",
   "server.sslMissingCertificateKey.suggestion": "Add the matching `ssl_certificate_key`.",
-  "server.catchAllNotDefault": "`server_name {name}` is only a catch-all when this server is the default for `{listen}`. Unknown hosts currently go to `{other}`.",
-  "server.catchAllNotDefault.suggestion": "Add `default_server` to this server's `listen`, or move the catch-all handling to `{other}`.",
-  "server.noDefaultServer": "No server declares `default_server` for `{listen}`; the first listed server (`{names}`) receives requests for unknown hosts.",
-  "server.noDefaultServer.suggestion": "Mark the intended fallback server with `listen … default_server` to make it explicit.",
-  "server.returnShadowsRoutes": "`{value}` runs at server level before any location, so every request to this server gets this response.",
-  "server.returnShadowsRoutes.suggestion": "Move the `return` into a location, or guard it with `if` when other routes must stay reachable.",
+  "server.catchAllNotDefault":
+    "`server_name {name}` is only a catch-all when this server is the default for `{listen}`. Unknown hosts currently go to `{other}`.",
+  "server.catchAllNotDefault.suggestion":
+    "Add `default_server` to this server's `listen`, or move the catch-all handling to `{other}`.",
+  "server.noDefaultServer":
+    "No server declares `default_server` for `{listen}`; the first listed server (`{names}`) receives requests for unknown hosts.",
+  "server.noDefaultServer.suggestion":
+    "Mark the intended fallback server with `listen … default_server` to make it explicit.",
+  "server.returnShadowsRoutes":
+    "`{value}` runs at server level before any location, so every request to this server gets this response.",
+  "server.returnShadowsRoutes.suggestion":
+    "Move the `return` into a location, or guard it with `if` when other routes must stay reachable.",
   "server.containsIf": "Server block contains an `if` block.",
-  "server.containsIf.suggestion": "Prefer `map`, `return` in a location, or a separate server; `if` has surprising semantics.",
+  "server.containsIf.suggestion":
+    "Prefer `map`, `return` in a location, or a separate server; `if` has surprising semantics.",
 
   // --- Locations ------------------------------------------------------------------------
   "location.duplicate": "Location `{path}` is declared twice; nginx refuses to start.",
   "location.duplicate.suggestion": "Merge the duplicate locations or make their patterns distinct.",
   "location.regexNotEvaluable": "Regex `{pattern}` in location `{path}` uses PCRE syntax the analysis cannot evaluate.",
-  "location.regexRisky": "Regex `{pattern}` in location `{path}` has nested unbounded quantifiers and may backtrack catastrophically.",
+  "location.regexRisky":
+    "Regex `{pattern}` in location `{path}` has nested unbounded quantifiers and may backtrack catastrophically.",
   "location.regexRisky.suggestion": "Anchor the pattern and avoid repeating a group that already contains `+` or `*`.",
   "location.regexUnanchored": "Regex `{pattern}` in location `{path}` is not anchored with `^`.",
   "location.regexUnanchored.suggestion": "Anchor with `^` so nginx does not scan the whole URI.",
   "location.rewriteUnanchored": "Rewrite pattern `{pattern}` in `{path}` is not anchored with `^`.",
-  "location.percentInPattern": "Location `{path}` contains `%`; nginx compares patterns against the decoded URI, so `%2F` never matches literally.",
+  "location.percentInPattern":
+    "Location `{path}` contains `%`; nginx compares patterns against the decoded URI, so `%2F` never matches literally.",
   "location.percentInPattern.suggestion": "Write the decoded character (for example `/` instead of `%2F`).",
   "location.containsIf": "Location `{path}` contains an `if` block.",
   "location.containsIf.suggestion": "Prefer `map`, `try_files`, or a separate location; `if` has surprising semantics.",
   "location.noHandler": "Location `{path}` has no handler; it serves static files from the inherited `root`.",
-  "location.noHandler.suggestion": "Add `proxy_pass`, `return`, `try_files`, or `root` if static files are not intended.",
+  "location.noHandler.suggestion":
+    "Add `proxy_pass`, `return`, `try_files`, or `root` if static files are not intended.",
   "location.proxyPassUriWithPrefix": "Prefix location `{path}` proxies to `{target}`, which has a URI part.",
-  "location.proxyPassUriWithPrefix.suggestion": "Nginx replaces the matched prefix with that URI; confirm the path the backend receives.",
-  "location.aliasTraversal": "`alias {alias}` ends with `/` but location `{path}` does not; a request to `{path}../` can escape the directory.",
-  "location.aliasTraversal.suggestion": "Give the location a trailing slash, or use `root` when the location equals the last path segment.",
-  "location.addHeaderOverrides": "`add_header` in location `{path}` replaces all inherited headers, dropping {headers}.",
+  "location.proxyPassUriWithPrefix.suggestion":
+    "Nginx replaces the matched prefix with that URI; confirm the path the backend receives.",
+  "location.aliasTraversal":
+    "`alias {alias}` ends with `/` but location `{path}` does not; a request to `{path}../` can escape the directory.",
+  "location.aliasTraversal.suggestion":
+    "Give the location a trailing slash, or use `root` when the location equals the last path segment.",
+  "location.addHeaderOverrides":
+    "`add_header` in location `{path}` replaces all inherited headers, dropping {headers}.",
   "location.addHeaderOverrides.suggestion": "Repeat the security headers inside this location.",
 
   // --- Pass directives and upstreams ----------------------------------------------------
-  "pass.noUpstreamBlock": "`{directive} {target}` has no matching `upstream` block; nginx resolves it as a hostname at startup.",
-  "pass.noUpstreamBlock.suggestion": "Define `upstream {target}` if you meant a group, otherwise this is a direct host.",
-  "pass.uriInRegexLocation": "`proxy_pass {target}` has a URI part inside regex location `{path}`; nginx refuses to start.",
+  "pass.noUpstreamBlock":
+    "`{directive} {target}` has no matching `upstream` block; nginx resolves it as a hostname at startup.",
+  "pass.noUpstreamBlock.suggestion":
+    "Define `upstream {target}` if you meant a group, otherwise this is a direct host.",
+  "pass.uriInRegexLocation":
+    "`proxy_pass {target}` has a URI part inside regex location `{path}`; nginx refuses to start.",
   "pass.uriInRegexLocation.suggestion": "Remove the URI part, or use variables such as `http://$upstream$uri`.",
-  "pass.variableWithoutResolver": "`{directive}` uses `{variable}` and no `resolver` is configured; nginx answers 500 unless the value names an upstream group.",
-  "pass.variableWithoutResolver.suggestion": "Add `resolver`, or derive the variable from a `map` of known upstream names.",
+  "pass.variableWithoutResolver":
+    "`{directive}` uses `{variable}` and no `resolver` is configured; nginx answers 500 unless the value names an upstream group.",
+  "pass.variableWithoutResolver.suggestion":
+    "Add `resolver`, or derive the variable from a `map` of known upstream names.",
   "upstream.empty": "Upstream `{name}` has no `server` entries; every request to it gets 502.",
   "upstream.empty.suggestion": "Add at least one `server`, or remove the upstream.",
   "upstream.duplicateName": "Upstream `{name}` is defined more than once; nginx refuses to start.",
@@ -96,7 +122,8 @@ export const engineEn = {
   "upstream.duplicateBackend.suggestion": "Remove the duplicate, or make the balancing intent explicit with `weight`.",
   "upstream.allDown": "Every backend in upstream `{name}` is marked `down`; every request to it gets 502.",
   "upstream.allDown.suggestion": "Bring at least one backend back up before relying on this upstream.",
-  "upstream.backupOnly": "Upstream `{name}` has only `backup` servers; they only receive traffic when no primary server is available.",
+  "upstream.backupOnly":
+    "Upstream `{name}` has only `backup` servers; they only receive traffic when no primary server is available.",
   "upstream.backupOnly.suggestion": "Add a primary server, or remove the `backup` flags.",
   "upstream.unused": "Upstream `{name}` is not referenced by any pass directive.",
   "upstream.unused.suggestion": "Remove it, or reference it from a `*_pass` directive.",
@@ -105,7 +132,8 @@ export const engineEn = {
   "tls.insecureProtocols": "`ssl_protocols` enables {protocols}.",
   "tls.insecureProtocols.suggestion": "Allow only `TLSv1.2` and `TLSv1.3`.",
   "secret.embeddedCredential": "`{directive}` contains what looks like a credential.",
-  "secret.embeddedCredential.suggestion": "Review before exporting or sharing this configuration; prefer reading secrets from a file.",
+  "secret.embeddedCredential.suggestion":
+    "Review before exporting or sharing this configuration; prefer reading secrets from a file.",
 
   // --- Request normalization ------------------------------------------------------------
   "request.invalid.host": "`{value}` is not a valid host.",
@@ -128,13 +156,17 @@ export const engineEn = {
   "trace.server.wildcard": "Host `{host}` matches the wildcard name `{name}`.",
   "trace.server.regex": "Host `{host}` matches the regex name `{name}`.",
   "trace.server.defaultFlag": "No name matches `{host}`; this server is the `default_server` for the socket.",
-  "trace.server.firstListed": "No name matches `{host}` and nothing declares `default_server`, so the first listed server (`{names}`) is used.",
+  "trace.server.firstListed":
+    "No name matches `{host}` and nothing declares `default_server`, so the first listed server (`{names}`) is used.",
   "trace.server.noHost": "The request carries no Host; the default server (`{names}`) is used.",
-  "trace.server.peers": (p) => (p.count === 1 ? "This is the only server on the socket." : `${p.count} servers share this socket.`),
+  "trace.server.peers": (p) =>
+    p.count === 1 ? "This is the only server on the socket." : `${p.count} servers share this socket.`,
   "trace.server.regexNotEvaluable": "Regex server name `{name}` could not be evaluated and is assumed not to match.",
-  "trace.server.addressDependent": "Servers bound to a specific address (`{names}`) were not considered; the request is assumed to arrive on the wildcard listener.",
+  "trace.server.addressDependent":
+    "Servers bound to a specific address (`{names}`) were not considered; the request is assumed to arrive on the wildcard listener.",
   "trace.server.sslMismatchHttps": "This is a plain HTTP listener; a TLS request cannot be served here.",
-  "trace.server.sslMismatchHttp": "This listener expects TLS; nginx answers 400 (`The plain HTTP request was sent to HTTPS port`).",
+  "trace.server.sslMismatchHttp":
+    "This listener expects TLS; nginx answers 400 (`The plain HTTP request was sent to HTTPS port`).",
   "trace.noServer.title": "Nothing listens on port {port}. HTTP listeners in this configuration: {ports}.",
   "trace.noServer.noHttp": "The configuration has no `http` block, so no HTTP request can be served.",
   "trace.noServer.streamPort": "Port {port} is a `stream` (L4) listener; HTTP routing does not apply.",
@@ -147,7 +179,10 @@ export const engineEn = {
   "trace.location.prefixPriority": "`location ^~ {pattern}` is the longest prefix; regexes are skipped.",
   "trace.location.regex": "First matching regex: `location {modifiers} {pattern}`.",
   "trace.location.regexChecked": "Regexes that did not match: {patterns}.",
-  "trace.location.regexNone": (p) => (p.count === 0 ? "No regex location is evaluable." : `${p.count} regex location${p.count === 1 ? "" : "s"} did not match: ${p.patterns}`),
+  "trace.location.regexNone": (p) =>
+    p.count === 0
+      ? "No regex location is evaluable."
+      : `${p.count} regex location${p.count === 1 ? "" : "s"} did not match: ${p.patterns}`,
   "trace.location.regexSkipped": "Regex locations are not checked because of `^~`: {patterns}.",
   "trace.location.none": "No location matches; nginx applies the server-level configuration.",
   "trace.location.autoRedirect": "`location {pattern}` ends with `/` and proxies; nginx answers 301 to `{location}`.",
@@ -206,15 +241,21 @@ export const engineEn = {
   "trace.upstream.uriVariable": "`{directive}` contains variables and a URI part; `{uri}` is sent as written.",
   "trace.upstream.noUpstream": "`{target}` has no `upstream` block; nginx resolves it as a hostname.",
   "trace.upstream.targetUnknown": "The target depends on unknown values ({vars}).",
-  "trace.upstream.resolver": "`{directive}` uses variables; without a `resolver` nginx answers 500 unless the value names an upstream group.",
-  "trace.upstream.roundRobin": (p) => `Round-robin picks one of ${p.count} eligible backend${p.count === 1 ? "" : "s"}.`,
+  "trace.upstream.resolver":
+    "`{directive}` uses variables; without a `resolver` nginx answers 500 unless the value names an upstream group.",
+  "trace.upstream.roundRobin": (p) =>
+    `Round-robin picks one of ${p.count} eligible backend${p.count === 1 ? "" : "s"}.`,
   "trace.upstream.ipHash": (p) => `\`ip_hash\` picks the backend from the client IP; ${p.count} eligible.`,
   "trace.upstream.hash": "`hash {key}` picks the backend from the hashed key; {count} eligible.",
   "trace.upstream.random": (p) => `\`random\` picks one of ${p.count} eligible backend${p.count === 1 ? "" : "s"}.`,
-  "trace.upstream.leastConn": (p) => `\`least_conn\` prefers the backend with the fewest connections; ${p.count} eligible.`,
-  "trace.upstream.leastTime": (p) => `\`least_time\` prefers the backend with the lowest response time; ${p.count} eligible.`,
-  "trace.upstream.down": (p) => `${p.count} backend${p.count === 1 ? " is marked" : "s are marked"} \`down\` and receive${p.count === 1 ? "s" : ""} no traffic.`,
-  "trace.upstream.backup": (p) => `${p.count} backup server${p.count === 1 ? "" : "s"} only receive${p.count === 1 ? "s" : ""} traffic when no primary server is available.`,
+  "trace.upstream.leastConn": (p) =>
+    `\`least_conn\` prefers the backend with the fewest connections; ${p.count} eligible.`,
+  "trace.upstream.leastTime": (p) =>
+    `\`least_time\` prefers the backend with the lowest response time; ${p.count} eligible.`,
+  "trace.upstream.down": (p) =>
+    `${p.count} backend${p.count === 1 ? " is marked" : "s are marked"} \`down\` and receive${p.count === 1 ? "s" : ""} no traffic.`,
+  "trace.upstream.backup": (p) =>
+    `${p.count} backup server${p.count === 1 ? "" : "s"} only receive${p.count === 1 ? "s" : ""} traffic when no primary server is available.`,
   "trace.upstream.noLive": "Every backend of `{name}` is `down`; nginx answers 502 (`no live upstreams`).",
   "trace.upstream.websocket": "`Upgrade` and `Connection` headers are forwarded, which enables WebSocket upgrades.",
 
@@ -228,7 +269,8 @@ export const engineEn = {
   "trace.limit.regex": "Regex `{pattern}` could not be evaluated in the browser.",
   "trace.limit.thirdParty": "Lua, njs, Perl and third-party modules are not simulated.",
   "trace.limit.access": "Address based access rules (`{rule}`) depend on the client and are not evaluated.",
-  "trace.limit.cycle": "These steps repeat indefinitely; nginx gives up after {limit} URI changes and answers 500 (`rewrite or internal redirection cycle`).",
+  "trace.limit.cycle":
+    "These steps repeat indefinitely; nginx gives up after {limit} URI changes and answers 500 (`rewrite or internal redirection cycle`).",
   "trace.static.assumeMissing": "Assuming the file does not exist.",
   "trace.static.assumeNoIndex": "Assuming no index file exists.",
   "trace.tryFiles.assumeMissing": "Assuming none of the probed paths exist.",

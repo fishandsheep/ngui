@@ -41,7 +41,7 @@ describe("zh catalog parity", () => {
   it("defines no zh keys that are absent from the English catalogs", () => {
     const enKeys = new Set([...uiKeys, ...engineKeys]);
     const unknown = [...Object.keys(asRecord(uiZh)), ...Object.keys(asRecord(engineZh))].filter(
-      (key) => !enKeys.has(key),
+      (key) => !enKeys.has(key)
     );
     expect(unknown, `zh catalogs define unknown keys: ${unknown.join(", ")}`).toEqual([]);
   });

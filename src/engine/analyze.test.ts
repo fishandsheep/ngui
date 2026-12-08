@@ -13,10 +13,22 @@ const has = (config: string, expected: string) => expect(keys(config)).toContain
 
 describe("nginx's own report", () => {
   it("turns [emerg] lines from the dump into error issues at the reported position", () => {
-    const dump = ["# configuration file /etc/nginx/nginx.conf:", "http {", "  server {", '    listen 880;', "  }", "}", "nginx: [emerg] unknown directive \"listen 880\" in /etc/nginx/nginx.conf:3"].join("\n");
+    const dump = [
+      "# configuration file /etc/nginx/nginx.conf:",
+      "http {",
+      "  server {",
+      "    listen 880;",
+      "  }",
+      "}",
+      'nginx: [emerg] unknown directive "listen 880" in /etc/nginx/nginx.conf:3'
+    ].join("\n");
     const { graph } = analyze(dump);
     const issue = graph.issues.find((candidate) => candidate.messageKey === "nginx.reported");
-    expect(issue).toMatchObject({ severity: "error", source: "nginx", loc: { file: "/etc/nginx/nginx.conf", fileLine: 3, line: 4 } });
+    expect(issue).toMatchObject({
+      severity: "error",
+      source: "nginx",
+      loc: { file: "/etc/nginx/nginx.conf", fileLine: 3, line: 4 }
+    });
     expect(graph.source.nginx.status).toBe("failed");
   });
 
@@ -30,12 +42,18 @@ describe("nginx's own report", () => {
   });
 
   it("summarizes a passing self-test for the interface", () => {
-    expect(analyze("nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful").graph.source.nginx).toMatchObject({ status: "passed", syntaxOk: true, testPassed: true });
+    expect(
+      analyze(
+        "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful"
+      ).graph.source.nginx
+    ).toMatchObject({ status: "passed", syntaxOk: true, testPassed: true });
   });
 
   it("suggests pasting nginx -T output when includes are not expanded", () => {
     has("http { include /etc/nginx/conf.d/*.conf; }", "info:source.includesNotExpanded");
-    expect(keys("# configuration file /etc/nginx/nginx.conf:\nhttp { include /etc/nginx/conf.d/*.conf; }")).not.toContain("info:source.includesNotExpanded");
+    expect(
+      keys("# configuration file /etc/nginx/nginx.conf:\nhttp { include /etc/nginx/conf.d/*.conf; }")
+    ).not.toContain("info:source.includesNotExpanded");
   });
 
   it("reports repeated top-level blocks", () => {
@@ -53,45 +71,75 @@ describe("server checks", () => {
 
   it("flags duplicate listen directives and default servers", () => {
     has("http { server { listen 80; listen 80; } }", "warning:server.duplicateListen");
-    has("http { server { listen 80 default_server; } server { listen 80 default_server; } }", "error:server.duplicateDefaultServer");
-    has("http { server { listen 80 backlog=511; } server { listen 80 backlog=511; } }", "error:server.duplicateListenOptions");
-    expect(keys("http { server { listen 80; } server { listen 80 default_server; } }")).not.toContain("error:server.duplicateDefaultServer");
+    has(
+      "http { server { listen 80 default_server; } server { listen 80 default_server; } }",
+      "error:server.duplicateDefaultServer"
+    );
+    has(
+      "http { server { listen 80 backlog=511; } server { listen 80 backlog=511; } }",
+      "error:server.duplicateListenOptions"
+    );
+    expect(keys("http { server { listen 80; } server { listen 80 default_server; } }")).not.toContain(
+      "error:server.duplicateDefaultServer"
+    );
   });
 
   it("rejects invalid server names the way nginx does", () => {
     has("http { server { listen 80; server_name *; } }", "error:server.invalidServerName");
     has("http { server { listen 80; server_name w*.example.com; } }", "error:server.invalidServerName");
     has("http { server { listen 80; server_name ~; } }", "error:server.invalidServerName");
-    expect(keys("http { server { listen 80; server_name *.example.com _; } }")).not.toContain("error:server.invalidServerName");
+    expect(keys("http { server { listen 80; server_name *.example.com _; } }")).not.toContain(
+      "error:server.invalidServerName"
+    );
   });
 
   it("evaluates server name regexes", () => {
     has("http { server { listen 80; server_name ~^(a+)+$; } }", "info:server.regexRisky");
     has("http { server { listen 80; server_name ~www\\d+; } }", "info:server.regexUnanchored");
     has("http { server { listen 80; server_name ~(?R)a; } }", "info:server.regexNotEvaluable");
-    expect(keys("http { server { listen 80; server_name ~^www\\d+\\.example\\.com$; } }")).not.toContain("info:server.regexUnanchored");
+    expect(keys("http { server { listen 80; server_name ~^www\\d+\\.example\\.com$; } }")).not.toContain(
+      "info:server.regexUnanchored"
+    );
   });
 
   it("ignores a name that is defined again on the same socket", () => {
-    has("http { server { listen 80; server_name a.example; } server { listen 80; server_name a.example; } }", "warning:server.duplicateServerName");
-    expect(keys("http { server { listen 80; server_name a.example; } server { listen 8080; server_name a.example; } }")).not.toContain("warning:server.duplicateServerName");
+    has(
+      "http { server { listen 80; server_name a.example; } server { listen 80; server_name a.example; } }",
+      "warning:server.duplicateServerName"
+    );
+    expect(
+      keys("http { server { listen 80; server_name a.example; } server { listen 8080; server_name a.example; } }")
+    ).not.toContain("warning:server.duplicateServerName");
   });
 
   it("requires certificates for ssl listeners", () => {
     has("http { server { listen 443 ssl; } }", "error:server.sslMissingCertificate");
     has("http { server { listen 443 ssl; ssl_certificate a.crt; } }", "error:server.sslMissingCertificateKey");
-    expect(keys("http { ssl_certificate a.crt; ssl_certificate_key a.key; server { listen 443 ssl; } }")).not.toContain("error:server.sslMissingCertificate");
+    expect(keys("http { ssl_certificate a.crt; ssl_certificate_key a.key; server { listen 443 ssl; } }")).not.toContain(
+      "error:server.sslMissingCertificate"
+    );
     has("http { server { listen 443; } }", "warning:server.listen443WithoutSsl");
   });
 
   it("explains catch-all and default server mechanics", () => {
-    has("http { server { listen 80; server_name real.example; } server { listen 80; server_name _; } }", "warning:server.catchAllNotDefault");
-    has("http { server { listen 80; server_name a.example; } server { listen 80; server_name b.example; } }", "info:server.noDefaultServer");
-    expect(keys("http { server { listen 80; server_name a.example; } server { listen 80 default_server; server_name _; } }")).not.toContain("warning:server.catchAllNotDefault");
+    has(
+      "http { server { listen 80; server_name real.example; } server { listen 80; server_name _; } }",
+      "warning:server.catchAllNotDefault"
+    );
+    has(
+      "http { server { listen 80; server_name a.example; } server { listen 80; server_name b.example; } }",
+      "info:server.noDefaultServer"
+    );
+    expect(
+      keys("http { server { listen 80; server_name a.example; } server { listen 80 default_server; server_name _; } }")
+    ).not.toContain("warning:server.catchAllNotDefault");
   });
 
   it("warns when a server-level return hides every route", () => {
-    has("http { server { listen 80; location / { return 200; } return 301 https://x; } }", "warning:server.returnShadowsRoutes");
+    has(
+      "http { server { listen 80; location / { return 200; } return 301 https://x; } }",
+      "warning:server.returnShadowsRoutes"
+    );
     expect(keys("http { server { listen 80; return 200; } }")).not.toContain("warning:server.returnShadowsRoutes");
     has("http { server { listen 80; if ($host) { return 200; } } }", "info:server.containsIf");
   });
@@ -100,7 +148,9 @@ describe("server checks", () => {
 describe("location checks", () => {
   it("rejects duplicate locations", () => {
     has("http { server { listen 80; location /a {} location /a {} } }", "error:location.duplicate");
-    expect(keys("http { server { listen 80; location /a {} location = /a {} } }")).not.toContain("error:location.duplicate");
+    expect(keys("http { server { listen 80; location /a {} location = /a {} } }")).not.toContain(
+      "error:location.duplicate"
+    );
   });
 
   it("evaluates location regexes and warns about unanchored rewrites", () => {
@@ -116,14 +166,18 @@ describe("location checks", () => {
 
   it("flags locations without a handler and the use of `if`", () => {
     has("http { server { listen 80; location / { add_header X y; } } }", "info:location.noHandler");
-    expect(keys("http { server { listen 80; location / { proxy_pass http://up; } } upstream up { server 127.0.0.1:80; } }")).not.toContain("info:location.noHandler");
+    expect(
+      keys("http { server { listen 80; location / { proxy_pass http://up; } } upstream up { server 127.0.0.1:80; } }")
+    ).not.toContain("info:location.noHandler");
     expect(keys("http { server { listen 80; location / { root /srv; } } }")).not.toContain("info:location.noHandler");
     has("http { server { listen 80; location / { if ($x) { return 1; } } } }", "info:location.containsIf");
   });
 
   it("points at alias traversal and dropped security headers", () => {
     has("http { server { listen 80; location /x { alias /srv/x/; } } }", "warning:location.aliasTraversal");
-    expect(keys("http { server { listen 80; location /x/ { alias /srv/x/; } } }")).not.toContain("warning:location.aliasTraversal");
+    expect(keys("http { server { listen 80; location /x/ { alias /srv/x/; } } }")).not.toContain(
+      "warning:location.aliasTraversal"
+    );
 
     has(
       `http {
@@ -144,32 +198,67 @@ describe("location checks", () => {
 describe("pass and upstream checks", () => {
   it("describes direct targets, regex restrictions and missing resolvers", () => {
     has("http { server { listen 80; location / { proxy_pass http://api:8000; } } }", "info:pass.noUpstreamBlock");
-    expect(keys("http { server { listen 80; location / { proxy_pass http://api.internal:8000; } } }")).not.toContain("info:pass.noUpstreamBlock");
-    has("http { server { listen 80; location ~ \\.php$ { proxy_pass http://up/index.php; } } }", "error:pass.uriInRegexLocation");
-    has("http { server { listen 80; location / { proxy_pass http://$backend; } } }", "warning:pass.variableWithoutResolver");
-    expect(keys("http { resolver 127.0.0.1; server { listen 80; location / { proxy_pass http://$backend; } } }")).not.toContain("warning:pass.variableWithoutResolver");
-    expect(keys("http { map $host $backend { default up; } server { listen 80; location / { proxy_pass http://$backend; } } upstream up { server 127.0.0.1:80; } }")).not.toContain("warning:pass.variableWithoutResolver");
+    expect(keys("http { server { listen 80; location / { proxy_pass http://api.internal:8000; } } }")).not.toContain(
+      "info:pass.noUpstreamBlock"
+    );
+    has(
+      "http { server { listen 80; location ~ \\.php$ { proxy_pass http://up/index.php; } } }",
+      "error:pass.uriInRegexLocation"
+    );
+    has(
+      "http { server { listen 80; location / { proxy_pass http://$backend; } } }",
+      "warning:pass.variableWithoutResolver"
+    );
+    expect(
+      keys("http { resolver 127.0.0.1; server { listen 80; location / { proxy_pass http://$backend; } } }")
+    ).not.toContain("warning:pass.variableWithoutResolver");
+    expect(
+      keys(
+        "http { map $host $backend { default up; } server { listen 80; location / { proxy_pass http://$backend; } } upstream up { server 127.0.0.1:80; } }"
+      )
+    ).not.toContain("warning:pass.variableWithoutResolver");
   });
 
   it("checks upstream health and bookkeeping", () => {
     has("http { upstream a {} }", "warning:upstream.empty");
-    has("http { upstream a { server 127.0.0.1:80; } upstream a { server 127.0.0.2:80; } }", "error:upstream.duplicateName");
+    has(
+      "http { upstream a { server 127.0.0.1:80; } upstream a { server 127.0.0.2:80; } }",
+      "error:upstream.duplicateName"
+    );
     has("http { upstream a { server 127.0.0.1:80; server 127.0.0.1:80; } }", "warning:upstream.duplicateBackend");
     has("http { upstream a { server 127.0.0.1:80 down; } }", "warning:upstream.allDown");
     has("http { upstream a { server 127.0.0.1:80 backup; } }", "info:upstream.backupOnly");
-    has("http { upstream unused { server 127.0.0.1:80; } server { listen 80; location / { proxy_pass http://other; } } }", "info:upstream.unused");
-    expect(keys("http { server { listen 80; location / { proxy_pass http://a; } } upstream a { server 127.0.0.1:80 weight=2; } }")).not.toContain("info:upstream.unused");
+    has(
+      "http { upstream unused { server 127.0.0.1:80; } server { listen 80; location / { proxy_pass http://other; } } }",
+      "info:upstream.unused"
+    );
+    expect(
+      keys(
+        "http { server { listen 80; location / { proxy_pass http://a; } } upstream a { server 127.0.0.1:80 weight=2; } }"
+      )
+    ).not.toContain("info:upstream.unused");
   });
 
   it("keeps upstreams reachable through a map in use", () => {
-    expect(keys("http { map $host $backend { default up; } server { listen 80; location / { proxy_pass http://$backend; } } upstream up { server 127.0.0.1:80; } }")).not.toContain("info:upstream.unused");
+    expect(
+      keys(
+        "http { map $host $backend { default up; } server { listen 80; location / { proxy_pass http://$backend; } } upstream up { server 127.0.0.1:80; } }"
+      )
+    ).not.toContain("info:upstream.unused");
   });
 });
 
 describe("TLS and secret scanning", () => {
   it("warns about insecure protocols", () => {
-    has("http { server { listen 443 ssl; ssl_certificate a; ssl_certificate_key b; ssl_protocols TLSv1 TLSv1.2; } }", "warning:tls.insecureProtocols");
-    expect(keys("http { server { listen 443 ssl; ssl_certificate a; ssl_certificate_key b; ssl_protocols TLSv1.2 TLSv1.3; } }")).not.toContain("warning:tls.insecureProtocols");
+    has(
+      "http { server { listen 443 ssl; ssl_certificate a; ssl_certificate_key b; ssl_protocols TLSv1 TLSv1.2; } }",
+      "warning:tls.insecureProtocols"
+    );
+    expect(
+      keys(
+        "http { server { listen 443 ssl; ssl_certificate a; ssl_certificate_key b; ssl_protocols TLSv1.2 TLSv1.3; } }"
+      )
+    ).not.toContain("warning:tls.insecureProtocols");
   });
 
   it("detects embedded credentials", () => {
@@ -181,7 +270,7 @@ describe("TLS and secret scanning", () => {
     for (const config of flagged) has(config, "warning:secret.embeddedCredential");
 
     const clean = [
-      'http { server { listen 80; proxy_set_header Authorization $upstream_token; location / { return 200; } } }',
+      "http { server { listen 80; proxy_set_header Authorization $upstream_token; location / { return 200; } } }",
       "http { server { listen 80; set $prefix /api; location / { return 200; } } }"
     ];
     for (const config of clean) expect(keys(config)).not.toContain("warning:secret.embeddedCredential");
@@ -200,15 +289,22 @@ describe("issue presentation", () => {
     const { graph } = analyze(config);
     const severities = graph.issues.map((issue) => issue.severity);
     const firstInfo = severities.indexOf("info");
-    expect(severities.slice(0, firstInfo)).toEqual(severities.slice(0, firstInfo).filter((severity) => severity !== "info"));
+    expect(severities.slice(0, firstInfo)).toEqual(
+      severities.slice(0, firstInfo).filter((severity) => severity !== "info")
+    );
     for (const issue of graph.issues) {
       // Some findings (pass directives) connect to the canvas through an edge rather than a node.
-      expect((issue.relatedNodeIds?.length ?? 0) + (issue.relatedEdgeIds?.length ?? 0), issue.messageKey).toBeGreaterThan(0);
+      expect(
+        (issue.relatedNodeIds?.length ?? 0) + (issue.relatedEdgeIds?.length ?? 0),
+        issue.messageKey
+      ).toBeGreaterThan(0);
       for (const id of issue.relatedNodeIds ?? []) expect(graph.nodes.some((node) => node.id === id)).toBe(true);
       for (const id of issue.relatedEdgeIds ?? []) expect(graph.edges.some((edge) => edge.id === id)).toBe(true);
     }
     const proxyPass = graph.issues.find((issue) => issue.messageKey === "location.proxyPassUriWithPrefix");
-    expect(proxyPass?.relatedEdgeIds?.some((id) => graph.edges.find((edge) => edge.id === id)?.label === "proxy_pass")).toBe(true);
+    expect(
+      proxyPass?.relatedEdgeIds?.some((id) => graph.edges.find((edge) => edge.id === id)?.label === "proxy_pass")
+    ).toBe(true);
   });
 
   it("scales to the target size of ten thousand lines", () => {
@@ -240,7 +336,15 @@ describe("issue presentation", () => {
     const analysisMs = performance.now() - started;
 
     const traceStarted = performance.now();
-    const trace = traceRequest(model, { scheme: "http", host: "host7.example.com", port: 80, path: "/p3/x", query: "", method: "GET", headers: {} });
+    const trace = traceRequest(model, {
+      scheme: "http",
+      host: "host7.example.com",
+      port: 80,
+      path: "/p3/x",
+      query: "",
+      method: "GET",
+      headers: {}
+    });
     const traceMs = performance.now() - traceStarted;
 
     expect(graph.nodes.length).toBeGreaterThan(1000);

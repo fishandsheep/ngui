@@ -21,10 +21,15 @@ const http = (path: string, extra: Partial<RouteRequest> = {}): RouteRequest => 
 function run(config: string, request: RouteRequest) {
   const { model, graph } = analyze(config);
   const trace = traceRequest(model, request);
-  return { trace, graph, text: (message: { key: string; params?: Record<string, string | number> }) => translate("en", message as never) };
+  return {
+    trace,
+    graph,
+    text: (message: { key: string; params?: Record<string, string | number> }) => translate("en", message as never)
+  };
 }
 
-const stepsOf = (trace: RouteTrace, phase: RouteTrace["steps"][number]["phase"]) => trace.steps.filter((step) => step.phase === phase);
+const stepsOf = (trace: RouteTrace, phase: RouteTrace["steps"][number]["phase"]) =>
+  trace.steps.filter((step) => step.phase === phase);
 
 describe("virtual server selection", () => {
   const vhosts = `http {
@@ -59,9 +64,15 @@ describe("virtual server selection", () => {
   });
 
   it("falls back to the default_server flag, then to the first listed server", () => {
-    expect(run(vhosts, http("/", { host: "unknown.example.net" })).trace.server).toMatchObject({ reason: "default-server", names: ["fallback.example.com"] });
+    expect(run(vhosts, http("/", { host: "unknown.example.net" })).trace.server).toMatchObject({
+      reason: "default-server",
+      names: ["fallback.example.com"]
+    });
     const first = `http { server { listen 80; server_name a.example; location / { return 200; } } server { listen 80; server_name b.example; location / { return 200; } } }`;
-    expect(run(first, http("/", { host: "unknown.example" })).trace.server).toMatchObject({ reason: "first-listed", names: ["a.example"] });
+    expect(run(first, http("/", { host: "unknown.example" })).trace.server).toMatchObject({
+      reason: "first-listed",
+      names: ["a.example"]
+    });
     const single = `http { server { listen 80; server_name a.example; location / { return 200; } } }`;
     expect(run(single, http("/", { host: "unknown.example" })).trace.server?.reason).toBe("only-server");
   });
@@ -75,22 +86,36 @@ describe("virtual server selection", () => {
   });
 
   it("explains when nothing listens on the port", () => {
-    const { trace } = run(`http { server { listen 80; location / { return 200; } } } stream { server { listen 9001; proxy_pass tcp; } }`, http("/", { port: 9000 }));
+    const { trace } = run(
+      `http { server { listen 80; location / { return 200; } } } stream { server { listen 9001; proxy_pass tcp; } }`,
+      http("/", { port: 9000 })
+    );
     expect(trace.status).toBe("no-server");
     expect(trace.summary.key).toBe("trace.noServer.title");
     expect(trace.summary.params).toMatchObject({ port: 9000, ports: "80" });
-    expect(run(`http {} stream { server { listen 9001; proxy_pass tcp; } }`, http("/", { port: 9001 })).trace.summary.key).toBe("trace.noServer.streamPort");
-    expect(run(`stream { server { listen 9001; proxy_pass tcp; } }`, http("/", { port: 9001 })).trace.summary.key).toBe("trace.noServer.noHttp");
+    expect(
+      run(`http {} stream { server { listen 9001; proxy_pass tcp; } }`, http("/", { port: 9001 })).trace.summary.key
+    ).toBe("trace.noServer.streamPort");
+    expect(run(`stream { server { listen 9001; proxy_pass tcp; } }`, http("/", { port: 9001 })).trace.summary.key).toBe(
+      "trace.noServer.noHttp"
+    );
   });
 
   it("rejects scheme mismatches the way nginx does", () => {
-    const plain = run(`http { server { listen 80; location / { return 200; } } }`, http("/", { scheme: "https" })).trace;
+    const plain = run(
+      `http { server { listen 80; location / { return 200; } } }`,
+      http("/", { scheme: "https" })
+    ).trace;
     expect(plain.outcome).toMatchObject({ kind: "rejected", reason: { key: "trace.server.sslMismatchHttps" } });
     expect(plain.outcome.status).toBeUndefined();
 
     const tlsConfig = `http { server { listen 443 ssl; ssl_certificate a.crt; ssl_certificate_key a.key; location / { return 200; } } }`;
     expect(run(tlsConfig, http("/", { scheme: "https", port: 443 })).trace.outcome.status).toBe(200);
-    expect(run(tlsConfig, http("/", { port: 443 })).trace.outcome).toMatchObject({ kind: "rejected", status: 400, reason: { key: "trace.server.sslMismatchHttp" } });
+    expect(run(tlsConfig, http("/", { port: 443 })).trace.outcome).toMatchObject({
+      kind: "rejected",
+      status: 400,
+      reason: { key: "trace.server.sslMismatchHttp" }
+    });
   });
 
   it("answers with the default server when no Host is sent", () => {
@@ -129,7 +154,9 @@ describe("location selection", () => {
     } }`;
     const { trace } = run(config, http("/assets/logo.jpg"));
     expect(trace.outcome.body).toBe("priority");
-    expect(stepsOf(trace, "location")[0].details.some((detail) => detail.key === "trace.location.regexSkipped")).toBe(true);
+    expect(stepsOf(trace, "location")[0].details.some((detail) => detail.key === "trace.location.regexSkipped")).toBe(
+      true
+    );
     // A longer plain prefix is remembered but regexes are still checked first.
     expect(run(config, http("/assets/images/logo.jpg")).trace.outcome.body).toBe("regex");
   });
@@ -151,7 +178,10 @@ describe("location selection", () => {
   });
 
   it("applies server-level configuration when no location matches", () => {
-    const { trace } = run(`http { server { listen 80; server_name a.example; root /srv; location /api { return 200; } } }`, http("/other"));
+    const { trace } = run(
+      `http { server { listen 80; server_name a.example; root /srv; location /api { return 200; } } }`,
+      http("/other")
+    );
     expect(trace.outcome).toMatchObject({ kind: "static", static: { file: "/srv/other" } });
     expect(stepsOf(trace, "location")[0].title.key).toBe("trace.location.titleServer");
   });
@@ -176,13 +206,19 @@ describe("location selection", () => {
   });
 
   it("returns 404 for external requests to internal locations", () => {
-    const { trace } = run(`http { server { listen 80; server_name a.example; location /private { internal; return 200; } } }`, http("/private"));
+    const { trace } = run(
+      `http { server { listen 80; server_name a.example; location /private { internal; return 200; } } }`,
+      http("/private")
+    );
     expect(trace.outcome).toMatchObject({ kind: "not-found", status: 404 });
     expect(trace.confidence).toBe("high");
   });
 
   it("lowers confidence and says so when a regex cannot be evaluated", () => {
-    const { trace } = run(`http { server { listen 80; server_name a.example; location / { return 200; } location ~ "(?|a|b)c" { return 201; } } }`, http("/abc"));
+    const { trace } = run(
+      `http { server { listen 80; server_name a.example; location / { return 200; } location ~ "(?|a|b)c" { return 201; } } }`,
+      http("/abc")
+    );
     expect(trace.outcome.status).toBe(200);
     expect(trace.confidence).toBe("low");
     expect(trace.limitations.some((message) => message.key === "trace.limit.regex")).toBe(true);
@@ -230,8 +266,16 @@ describe("rewrite phase", () => {
       location /kept { return 200 "$uri args=$args"; }
     } } }`;
     const redirect = (path: string) => run(base, http(path)).trace.outcome;
-    expect(redirect("/old-host/a?x=1")).toMatchObject({ kind: "redirect", status: 302, location: "https://cdn.example.com/files/a?x=1" });
-    expect(redirect("/permanent/a")).toMatchObject({ kind: "redirect", status: 301, location: "https://cdn.example.com/p/a" });
+    expect(redirect("/old-host/a?x=1")).toMatchObject({
+      kind: "redirect",
+      status: 302,
+      location: "https://cdn.example.com/files/a?x=1"
+    });
+    expect(redirect("/permanent/a")).toMatchObject({
+      kind: "redirect",
+      status: 301,
+      location: "https://cdn.example.com/p/a"
+    });
     expect(redirect("/scheme/a")).toMatchObject({ kind: "redirect", status: 302, location: "http://other.example/a" });
     expect(run(base, http("/keep/b", { query: "x=1" })).trace.outcome.body).toBe("/kept/b args=x=1");
     expect(run(base, http("/drop/b", { query: "x=1" })).trace.outcome.body).toBe("/kept/b args=");
@@ -247,7 +291,11 @@ describe("rewrite phase", () => {
       location /api { return 201 "created"; }
     } }`;
     const outcome = (path: string) => run(config, http(path)).trace.outcome;
-    expect(outcome("/move/x?q=1")).toMatchObject({ kind: "redirect", status: 301, location: "https://a.example/move/x?q=1" });
+    expect(outcome("/move/x?q=1")).toMatchObject({
+      kind: "redirect",
+      status: 301,
+      location: "https://a.example/move/x?q=1"
+    });
     expect(outcome("/gone")).toMatchObject({ kind: "not-found", status: 404, body: "nothing here" });
     expect(outcome("/ok")).toMatchObject({ kind: "return", status: 200 });
     expect(outcome("/elsewhere")).toMatchObject({ kind: "redirect", status: 302, location: "https://other.example/" });
@@ -281,7 +329,10 @@ describe("rewrite phase", () => {
     const { trace } = run(config, http("/ws"));
     expect(trace.confidence).toBe("low");
     expect(trace.alternatives).toHaveLength(1);
-    expect([trace.outcome.proxy?.target, trace.alternatives[0].outcome.proxy?.target].sort()).toEqual(["sockets", "up"]);
+    expect([trace.outcome.proxy?.target, trace.alternatives[0].outcome.proxy?.target].sort()).toEqual([
+      "sockets",
+      "up"
+    ]);
     expect(trace.alternatives[0].assumptions[0].key).toBe("trace.if.assumedTrue");
     expect(trace.limitations.some((message) => message.key === "trace.limit.runtime")).toBe(true);
 
@@ -311,7 +362,11 @@ describe("rewrite phase", () => {
 
 describe("content phase", () => {
   it("applies nginx's rules for the URI sent upstream", () => {
-    const pass = (location: string, path: string) => run(`http { server { listen 80; server_name a.example; ${location} } upstream up { server 10.0.0.1:8080; } }`, http(path)).trace.outcome.proxy;
+    const pass = (location: string, path: string) =>
+      run(
+        `http { server { listen 80; server_name a.example; ${location} } upstream up { server 10.0.0.1:8080; } }`,
+        http(path)
+      ).trace.outcome.proxy;
     // No URI part: the client's original target is forwarded unchanged.
     expect(pass("location /api { proxy_pass http://up; }", "/api//users?id=1")?.uri).toBe("/api//users?id=1");
     // URI part: the matched prefix is replaced.
@@ -319,7 +374,10 @@ describe("content phase", () => {
     // A regex location forwards the full URI because proxy_pass has no prefix to strip.
     expect(pass("location ~ ^/api/ { proxy_pass http://up; }", "/api/users")?.uri).toBe("/api/users");
     // Variables with a URI part send the URI as written, without appending the request path.
-    const mapped = run(`http { map $host $backend { default up; } server { listen 80; server_name a.example; location /api/ { proxy_pass http://$backend/v1; } } upstream up { server 10.0.0.1:8080; } }`, http("/api/users")).trace;
+    const mapped = run(
+      `http { map $host $backend { default up; } server { listen 80; server_name a.example; location /api/ { proxy_pass http://$backend/v1; } } upstream up { server 10.0.0.1:8080; } }`,
+      http("/api/users")
+    ).trace;
     expect(mapped.outcome.proxy).toMatchObject({ target: "up", uri: "/v1" });
   });
 
@@ -329,7 +387,10 @@ describe("content phase", () => {
 
     const redirected = `http { server { listen 80; server_name a.example; location / { try_files $uri /index.php?$query_string; } location ~ \\.php$ { fastcgi_pass unix:/run/php.sock; } } }`;
     const { trace } = run(redirected, http("/posts?q=nginx"));
-    expect(trace.outcome).toMatchObject({ kind: "proxy", proxy: { protocol: "unix", target: "unix:/run/php.sock", uri: "/index.php?q=nginx" } });
+    expect(trace.outcome).toMatchObject({
+      kind: "proxy",
+      proxy: { protocol: "unix", target: "unix:/run/php.sock", uri: "/index.php?q=nginx" }
+    });
     expect(trace.alternatives[0]?.outcome.kind).toBe("static");
   });
 
@@ -352,11 +413,17 @@ describe("content phase", () => {
   });
 
   it("answers 502 when every backend is down and names direct targets", () => {
-    const down = run(`http { server { listen 80; server_name a.example; location / { proxy_pass http://up; } } upstream up { server 10.0.0.1:80 down; } }`, http("/")).trace;
+    const down = run(
+      `http { server { listen 80; server_name a.example; location / { proxy_pass http://up; } } upstream up { server 10.0.0.1:80 down; } }`,
+      http("/")
+    ).trace;
     expect(down.outcome).toMatchObject({ kind: "server-error", status: 502 });
     expect(down.summary.key).toBe("trace.summary.serverError");
 
-    const direct = run(`http { server { listen 80; server_name a.example; location / { proxy_pass http://api:8000; } } }`, http("/")).trace;
+    const direct = run(
+      `http { server { listen 80; server_name a.example; location / { proxy_pass http://api:8000; } } }`,
+      http("/")
+    ).trace;
     expect(direct.outcome.proxy).toMatchObject({ target: "api:8000", targetKnown: true });
     expect(direct.outcome.proxy?.upstream).toBeUndefined();
   });
@@ -417,7 +484,10 @@ describe("content phase", () => {
   it("reports dynamic handlers as unknown instead of guessing", () => {
     const config = `http { server { listen 80; server_name a.example; location /lua { content_by_lua_block { ngx.say("hi") } } } }`;
     const { trace } = run(config, http("/lua"));
-    expect(trace.outcome).toMatchObject({ kind: "unknown", reason: { key: "trace.content.dynamicHandler", params: { directive: "content_by_lua_block" } } });
+    expect(trace.outcome).toMatchObject({
+      kind: "unknown",
+      reason: { key: "trace.content.dynamicHandler", params: { directive: "content_by_lua_block" } }
+    });
   });
 });
 
@@ -455,13 +525,23 @@ describe("error pages", () => {
   it("supports response code overwrites and named locations", () => {
     const auth = run(config, http("/auth")).trace;
     expect(auth.outcome).toMatchObject({ kind: "return", status: 401, body: "who" });
-    const rewritten = run(`http { server { listen 80; server_name a.example; error_page 403 =200 /ok; location / { return 403; } location /ok { return 200; } } }`, http("/")).trace;
+    const rewritten = run(
+      `http { server { listen 80; server_name a.example; error_page 403 =200 /ok; location / { return 403; } location /ok { return 200; } } }`,
+      http("/")
+    ).trace;
     expect(rewritten.outcome).toMatchObject({ kind: "return", status: 200 });
   });
 
   it("turns absolute error page targets into redirects", () => {
-    const { trace } = run(`http { server { listen 80; server_name a.example; error_page 403 https://errors.example.com/403.html; location / { return 403; } } }`, http("/"));
-    expect(trace.outcome).toMatchObject({ kind: "redirect", status: 302, location: "https://errors.example.com/403.html" });
+    const { trace } = run(
+      `http { server { listen 80; server_name a.example; error_page 403 https://errors.example.com/403.html; location / { return 403; } } }`,
+      http("/")
+    );
+    expect(trace.outcome).toMatchObject({
+      kind: "redirect",
+      status: 302,
+      location: "https://errors.example.com/403.html"
+    });
   });
 });
 
@@ -492,8 +572,16 @@ http {
     for (const request of requests) {
       const trace = traceRequest(model, request);
       expect(trace.nodeIds.length, request.path).toBeGreaterThan(0);
-      for (const id of trace.nodeIds) expect(graph.nodes.some((node) => node.id === id), `node ${id}`).toBe(true);
-      for (const id of trace.edgeIds) expect(graph.edges.some((edge) => edge.id === id), `edge ${id}`).toBe(true);
+      for (const id of trace.nodeIds)
+        expect(
+          graph.nodes.some((node) => node.id === id),
+          `node ${id}`
+        ).toBe(true);
+      for (const id of trace.edgeIds)
+        expect(
+          graph.edges.some((edge) => edge.id === id),
+          `edge ${id}`
+        ).toBe(true);
     }
     void (graph as TopologyGraph);
   });
@@ -507,11 +595,16 @@ http {
 
 describe("rendered explanations", () => {
   it("are specific rather than generic", () => {
-    const { trace, text } = run(`http { server { listen 80; server_name a.example; location /old { rewrite ^/old/(.*)$ /new/$1 last; } location /new { proxy_pass http://up/v2/; } } upstream up { server 10.0.0.1:8080; } }`, http("/old/x?q=1"));
+    const { trace, text } = run(
+      `http { server { listen 80; server_name a.example; location /old { rewrite ^/old/(.*)$ /new/$1 last; } location /new { proxy_pass http://up/v2/; } } upstream up { server 10.0.0.1:8080; } }`,
+      http("/old/x?q=1")
+    );
     // nginx replaces the matched prefix `/new` with `/v2/`, so a second slash remains: a classic gotcha.
     expect(text(trace.summary)).toBe("GET http://a.example/old/x?q=1 → location /new → up/v2//x?q=1");
     const rewrite = stepsOf(trace, "rewrite")[0];
-    expect(text(rewrite.details[0])).toBe("`^/old/(.*)$` matches with `last`; the location search restarts with `/new/x`.");
+    expect(text(rewrite.details[0])).toBe(
+      "`^/old/(.*)$` matches with `last`; the location search restarts with `/new/x`."
+    );
     const upstream = stepsOf(trace, "upstream")[0];
     expect(upstream.details.map(text)).toEqual([
       "The backend receives `GET /v2//x?q=1`.",

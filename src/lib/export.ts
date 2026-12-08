@@ -68,7 +68,11 @@ export interface RouteTraceExport {
   limitations: string[];
 }
 
-export function buildTopologyExport(graph: TopologyGraph, trace: RouteTrace | undefined, options: ExportOptions): TopologyExport {
+export function buildTopologyExport(
+  graph: TopologyGraph,
+  trace: RouteTrace | undefined,
+  options: ExportOptions
+): TopologyExport {
   const issues = { error: 0, warning: 0, info: 0 } as { error: number; warning: number; info: number };
   for (const issue of graph.issues) issues[issue.severity] += 1;
 
@@ -106,7 +110,9 @@ export function buildTopologyExport(graph: TopologyGraph, trace: RouteTrace | un
       code: issue.messageKey,
       message: options.render({ key: issue.messageKey, params: issue.params }),
       ...(issue.params ? { params: issue.params } : {}),
-      ...(issue.suggestionKey ? { suggestion: options.render({ key: issue.suggestionKey, params: issue.params }) } : {}),
+      ...(issue.suggestionKey
+        ? { suggestion: options.render({ key: issue.suggestionKey, params: issue.params }) }
+        : {}),
       ...(options.includeDirectives ? { directive: directiveAt(graph, issue) } : {}),
       location: exportLocation(issue.loc)
     })),
@@ -131,12 +137,18 @@ export function buildTopologyExport(graph: TopologyGraph, trace: RouteTrace | un
 }
 
 function directiveAt(graph: TopologyGraph, issue: { loc: { file?: string; line: number; column: number } }) {
-  const node = graph.nodes.find((candidate) => candidate.source?.line === issue.loc.line && candidate.source?.column === issue.loc.column);
+  const node = graph.nodes.find(
+    (candidate) => candidate.source?.line === issue.loc.line && candidate.source?.column === issue.loc.column
+  );
   return node?.raw ?? "";
 }
 
 function exportLocation(location: { file?: string; fileLine?: number; line: number }) {
-  return { ...(location.file ? { file: location.file } : {}), line: location.line, ...(location.fileLine ? { fileLine: location.fileLine } : {}) };
+  return {
+    ...(location.file ? { file: location.file } : {}),
+    line: location.line,
+    ...(location.fileLine ? { fileLine: location.fileLine } : {})
+  };
 }
 
 export function downloadBlob(filename: string, content: string, type: string) {

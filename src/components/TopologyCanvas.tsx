@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactFlow, { Background, ControlButton, Controls, MiniMap, Panel, useReactFlow, applyNodeChanges, type OnNodesChange } from "reactflow";
+import ReactFlow, {
+  Background,
+  ControlButton,
+  Controls,
+  MiniMap,
+  Panel,
+  useReactFlow,
+  applyNodeChanges,
+  type OnNodesChange
+} from "reactflow";
 import "reactflow/dist/style.css";
 import { Maximize2, Minimize, RefreshCcw, RefreshCw } from "lucide-react";
 import { useI18n } from "../i18n/react";
@@ -101,7 +110,12 @@ export function TopologyCanvas({
   }, [fit, layout, canvasFocused]);
 
   return (
-    <main className={`canvas ${canvasFocused ? "canvas-focused" : ""}`} ref={containerRef} aria-label={t("canvas.title")} aria-busy={updating}>
+    <main
+      className={`canvas ${canvasFocused ? "canvas-focused" : ""}`}
+      ref={containerRef}
+      aria-label={t("canvas.title")}
+      aria-busy={updating}
+    >
       <ReactFlow
         nodes={nodes}
         edges={elements.edges}
@@ -121,7 +135,30 @@ export function TopologyCanvas({
         onNodeDragStop={(_, node) => onMove({ id: node.id, x: node.position.x, y: node.position.y })}
       >
         <Background gap={28} size={1} />
-        <MiniMap pannable zoomable ariaLabel={`${t("canvas.title")} minimap`} />
+        <MiniMap
+          pannable
+          zoomable
+          ariaLabel={`${t("canvas.title")} minimap`}
+          nodeColor={(node) => {
+            switch (node.type) {
+              case "entry":
+                return "var(--node-entry)";
+              case "server":
+                return "var(--node-server)";
+              case "route":
+                return "var(--node-route)";
+              case "variable":
+                return "var(--node-variable)";
+              case "target":
+                return "var(--node-target)";
+              case "laneGroup":
+                return "transparent";
+              default:
+                return "var(--node-upstream)";
+            }
+          }}
+          nodeStrokeColor="transparent"
+        />
         <Controls showInteractive={false}>
           <ControlButton title={t("canvas.rotate")} onClick={onRotate}>
             <RefreshCw size={16} aria-hidden="true" />

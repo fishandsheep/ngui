@@ -23,7 +23,18 @@ interface RequestBarProps {
  * The command line of the workspace: paste any request — a full URL,
  * `host:port/path`, or a bare path — and the workspace traces it live.
  */
-export function RequestBar({ request, requestText, requestInvalid, suggestions, live, inputRef, onText, onLive, onTouch, onFocusEditor }: RequestBarProps) {
+export function RequestBar({
+  request,
+  requestText,
+  requestInvalid,
+  suggestions,
+  live,
+  inputRef,
+  onText,
+  onLive,
+  onTouch,
+  onFocusEditor
+}: RequestBarProps) {
   const { t } = useI18n();
   const [focused, setFocused] = useState(false);
   const suggestionListId = useMemo(() => `request-suggestions-${Math.random().toString(36).slice(2, 8)}`, []);
@@ -87,8 +98,16 @@ export function RequestBar({ request, requestText, requestInvalid, suggestions, 
         <span>{t("request.liveShort")}</span>
       </button>
       {requestInvalid || notes.length > 0 ? (
-        <div id="request-hint" className={`request-hint ${requestInvalid ? "is-invalid" : ""}`} role={requestInvalid ? "alert" : "status"}>
-          {requestInvalid ? t("request.invalid", { reason: t(requestInvalid) }) : <MessageText text={notes.map((note) => t(note.key, note.params)).join(" · ")} />}
+        <div
+          id="request-hint"
+          className={`request-hint ${requestInvalid ? "is-invalid" : ""}`}
+          role={requestInvalid ? "alert" : "status"}
+        >
+          {requestInvalid ? (
+            t("request.invalid", { reason: t(requestInvalid) })
+          ) : (
+            <MessageText text={notes.map((note) => t(note.key, note.params)).join(" · ")} />
+          )}
         </div>
       ) : null}
     </section>

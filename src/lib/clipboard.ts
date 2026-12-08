@@ -24,7 +24,10 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 /** Reads an uploaded file, rejecting obvious binary payloads early. */
-export async function readTextFile(file: File, maxBytes = 20 * 1024 * 1024): Promise<{ text?: string; error?: "binary" | "too-large" }> {
+export async function readTextFile(
+  file: File,
+  maxBytes = 20 * 1024 * 1024
+): Promise<{ text?: string; error?: "binary" | "too-large" }> {
   if (file.size > maxBytes) return { error: "too-large" };
   const text = await file.text();
   if (text.includes("\u0000")) return { error: "binary" };
