@@ -12,9 +12,13 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:5176",
     trace: "on-first-retry"
   },
+  // Serve the production build under `vite preview` so E2E verifies the shipped
+  // no-network CSP, Web Worker tracing, and PNG/JSON exports end to end.
   webServer: {
-    command: "npm run dev -- --host 127.0.0.1 --port 5176",
+    command:
+      "./node_modules/.bin/vite build && ./node_modules/.bin/vite preview --host 127.0.0.1 --port 5176 --strictPort",
     env: {
+      NGUI_BASE: "/",
       NO_PROXY: localNoProxy,
       no_proxy: localNoProxy
     },
