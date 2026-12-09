@@ -1,6 +1,6 @@
-import { Download, FileJson, Github, Languages, Maximize, Minimize, Moon, Sun } from "lucide-react";
+import { Compass, Download, FileJson, Github, Keyboard, Languages, Maximize, Minimize, Moon, Sun } from "lucide-react";
 import type { ReactNode } from "react";
-import { useI18n } from "../i18n/react";
+import { useI18n } from "../i18n/useI18n";
 import type { Theme } from "../app/preferences";
 import type { TopologyGraph } from "../engine";
 
@@ -13,6 +13,7 @@ interface TopBarProps {
   onExportJson: () => void;
   onExportPng: () => void;
   onStartTour: () => void;
+  onShowShortcuts: () => void;
   onToggleFullscreen: () => void;
   onShowNginxReport: () => void;
   children?: ReactNode;
@@ -27,6 +28,7 @@ export function TopBar({
   onExportJson,
   onExportPng,
   onStartTour,
+  onShowShortcuts,
   onToggleFullscreen,
   onShowNginxReport,
   children
@@ -44,7 +46,7 @@ export function TopBar({
   return (
     <header className="topbar">
       <div className="brand">
-        <span>{t("app.name")}</span>
+        <h1 className="brand__title">{t("app.name")}</h1>
         <button
           type="button"
           className={`nginx-chip nginx-chip--${chip}`}
@@ -111,7 +113,16 @@ export function TopBar({
           title={t("app.tour")}
           onClick={onStartTour}
         >
+          <Compass size={16} aria-hidden="true" />
           <span className="menu-action-label">{t("app.tourShort")}</span>
+        </button>
+        <button
+          type="button"
+          aria-label={t("app.shortcutsButton")}
+          title={t("app.shortcutsButton")}
+          onClick={onShowShortcuts}
+        >
+          <Keyboard size={16} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -126,6 +137,7 @@ export function TopBar({
           href="https://github.com/fishandsheep/ngui"
           target="_blank"
           rel="noopener noreferrer"
+          className="menu-link"
           aria-label="GitHub"
           title="GitHub"
         >

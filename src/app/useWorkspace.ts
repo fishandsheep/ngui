@@ -10,9 +10,9 @@ import {
   type TopologyGraph
 } from "../engine";
 import { traceRequestSafe } from "../engine/traceClient";
-import { initialRequestFor } from "./state";
 import {
   createWorkspaceState,
+  initialRequestFor,
   workspaceReducer,
   type IssueFilter,
   type IssueScope,
@@ -40,7 +40,12 @@ export interface Workspace {
   trace?: RouteTrace;
   suggestions: RouteRequest[];
   issues: ConfigIssue[];
+  /** Counts matching the currently active issue scope (`route` or `all`). */
   issueCounts: { error: number; warning: number; info: number };
+  /** Totals across the whole configuration (used in top bar & status summary). */
+  totalIssueCounts: { error: number; warning: number; info: number };
+  /** Debounced topology search query for the canvas. */
+  debouncedQuery: string;
   /** True while the topology is catching up with the editor. */
   updating: boolean;
   requestUrl: string;
@@ -55,11 +60,11 @@ export function useWorkspace(): Workspace {
   const analysis = useMemo(() => analyze(debouncedConfig), [debouncedConfig]);
   const suggestions = useMemo(() => suggestRequests(analysis.model), [analysis]);
 
-  // Tracing runs off the main thread (with a timeout) so a pathological regex
+  // Tracing runs off the main thread (with a hard timeout) so a pathological regex
   // can delay one trace without freezing the editor.
   const [trace, setTrace] = useState<RouteTrace | undefined>(undefined);
   useEffect(() => {
-    if (!state.live || !state.requestTouched) {
+    if (!state.live || !state.requestTouched || state.requestSource === "empty") {
       setTrace(undefined);
       return;
     }
@@ -75,23 +80,41 @@ export function useWorkspace(): Workspace {
     return () => {
       cancelled = true;
     };
-  }, [analysis, debouncedConfig, debouncedRequest, state.live, state.request, state.requestTouched]);
+  }, [
+    analysis,
+    debouncedConfig,
+    debouncedRequest,
+    state.live,
+    state.request,
+    state.requestSource,
+    state.requestTouched
+  ]);
 
-  // Until the user types their own request, the first configured route is traced.
+  // While the request is still auto-managed (user hasn't typed their own URL),
+  // keep it aligned with the configuration's first configured route.
   const appliedInitial = useRef("");
   useEffect(() => {
+    if (state.requestSource !== "auto") return;
     const key = suggestions.map((request) => formatRequestUrl(request)).join("|");
-    if (state.requestTouched || appliedInitial.current === key) return;
+    if (state.requestTouched && appliedInitial.current === key) return;
     appliedInitial.current = key;
     const initial = initialRequestFor(suggestions);
     if (initial) {
-      dispatch({ type: "request/suggestion", request: initial.request, text: initial.text });
-      dispatch({ type: "live/toggle", on: true });
+      dispatch({ type: "request/suggestion", request: initial.request, text: initial.text, auto: true });
+      if (!state.live) dispatch({ type: "live/toggle", on: true, initial: true });
     }
-  }, [state.requestTouched, suggestions]);
+  }, [state.live, state.requestSource, state.requestTouched, suggestions]);
 
-  const issues = useMemo(() => visibleIssues(analysis.graph, state, trace), [analysis.graph, state, trace]);
-  const issueCounts = useMemo(() => countIssues(analysis.graph.issues), [analysis.graph.issues]);
+  const scopedIssues = useMemo(
+    () => scopeIssues(analysis.graph, state.issueScope, trace),
+    [analysis.graph, state.issueScope, trace]
+  );
+  const issues = useMemo(
+    () => filterIssues(scopedIssues, state.issueFilter, state.issueQuery),
+    [scopedIssues, state.issueFilter, state.issueQuery]
+  );
+  const issueCounts = useMemo(() => countIssues(scopedIssues), [scopedIssues]);
+  const totalIssueCounts = useMemo(() => countIssues(analysis.graph.issues), [analysis.graph.issues]);
 
   const updating = state.config !== debouncedConfig || state.query !== debouncedQuery;
 
@@ -103,26 +126,36 @@ export function useWorkspace(): Workspace {
     suggestions,
     issues,
     issueCounts,
+    totalIssueCounts,
+    debouncedQuery,
     updating,
     requestUrl: formatRequestUrl(debouncedRequest)
   };
 }
 
-function visibleIssues(graph: TopologyGraph, state: WorkspaceState, trace?: RouteTrace): ConfigIssue[] {
-  let scoped = graph.issues;
-  if (state.issueScope === "route" && trace) {
-    const focus = new Set([...trace.nodeIds, ...(trace.server ? [trace.server.nodeId] : [])]);
-    scoped = scoped.filter(
+function scopeIssues(graph: TopologyGraph, scope: IssueScope, trace?: RouteTrace): ConfigIssue[] {
+  if (scope !== "route" || !trace) return graph.issues;
+  const focus = new Set([...trace.nodeIds, ...(trace.server ? [trace.server.nodeId] : [])]);
+  return graph.issues.filter(
+    (issue) =>
+      issue.source === "parse" ||
+      issue.relatedNodeIds?.some((id) => focus.has(id)) ||
+      issue.relatedEdgeIds?.some((id) => trace.edgeIds.includes(id))
+  );
+}
+
+function filterIssues(scoped: ConfigIssue[], filter: IssueFilter, query: string): ConfigIssue[] {
+  let result = filter === "all" ? scoped : scoped.filter((issue) => issue.severity === filter);
+  const needle = query.trim().toLowerCase();
+  if (needle) {
+    result = result.filter(
       (issue) =>
-        issue.source === "parse" ||
-        issue.relatedNodeIds?.some((id) => focus.has(id)) ||
-        issue.relatedEdgeIds?.some((id) => trace.edgeIds.includes(id))
+        issue.messageKey.toLowerCase().includes(needle) ||
+        issue.loc.file?.toLowerCase().includes(needle) ||
+        Object.values(issue.params ?? {}).some((val) => String(val).toLowerCase().includes(needle))
     );
   }
-  if (state.issueFilter !== "all") {
-    scoped = scoped.filter((issue) => issue.severity === state.issueFilter);
-  }
-  return [...scoped].sort(
+  return [...result].sort(
     (left, right) =>
       SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity] ||
       left.loc.line - right.loc.line ||

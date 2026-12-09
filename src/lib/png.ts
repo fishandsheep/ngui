@@ -1,5 +1,3 @@
-import { downloadBlob } from "./export";
-
 /**
  * PNG capture. React Flow styles edges through CSS, which html-to-image
  * cannot inline for SVG paths, so computed styles are frozen onto the
@@ -20,6 +18,7 @@ export async function exportPng(viewport: HTMLElement, background: string): Prom
       width: frame.width,
       height: frame.height,
       pixelRatio: 2,
+      skipFonts: true,
       style: { transform: frame.transform, width: `${frame.width}px`, height: `${frame.height}px` }
     });
     const link = document.createElement("a");
@@ -69,10 +68,11 @@ function exportFrame(viewport: HTMLElement): { width: number; height: number; tr
   const naturalWidth = maxX - minX + padding * 2;
   const naturalHeight = maxY - minY + padding * 2;
   const targetScale = Math.min(2.5, Math.max(1, 1800 / naturalWidth));
+  const scaledPadding = padding * targetScale;
   return {
     width: Math.round(naturalWidth * targetScale),
     height: Math.round(naturalHeight * targetScale),
-    transform: `translate(${Math.round(padding - minX * targetScale)}px, ${Math.round(padding - minY * targetScale)}px) scale(${targetScale})`
+    transform: `translate(${Math.round(scaledPadding - minX * targetScale)}px, ${Math.round(scaledPadding - minY * targetScale)}px) scale(${targetScale})`
   };
 }
 
@@ -91,8 +91,8 @@ function freezeSvgEdgeStyles(root: HTMLElement) {
 
   paths.forEach((path) => {
     const computed = window.getComputedStyle(path);
-    for (const property of ["stroke", "strokeWidth", "strokeDasharray"] as const) {
-      path.style.setProperty(property, computed.getPropertyValue(property === "stroke" ? "stroke" : property));
+    for (const property of ["stroke", "stroke-width", "stroke-dasharray"] as const) {
+      path.style.setProperty(property, computed.getPropertyValue(property));
     }
     path.setAttribute("fill", "none");
     path.setAttribute("stroke", computed.stroke);
@@ -122,5 +122,3 @@ function restoreAttribute(element: Element, name: string, value: string | null) 
   }
   element.setAttribute(name, value);
 }
-
-export { downloadBlob };

@@ -1,15 +1,32 @@
-import { Copy } from "lucide-react";
-import { useI18n } from "../i18n/react";
-import type { Message } from "../i18n/types";
-import type { RouteStep, RouteTrace, TopologyEdge, TopologyGraph, TopologyNode } from "../engine";
-import { CONFIDENCE_HELP_KEYS, CONFIDENCE_KEYS, MessageText, SourceChip, locationText } from "../lib/format";
+import { ChevronRight, Copy, Terminal, X } from "lucide-react";
+import { useI18n } from "../i18n/useI18n";
+import type { Message, MessageKey } from "../i18n/types";
+import type {
+  ConfigIssue,
+  RouteRequest,
+  RouteStep,
+  RouteTrace,
+  TopologyEdge,
+  TopologyGraph,
+  TopologyNode,
+  TopologyNodeType
+} from "../engine";
+import { buildCurlCommand } from "../lib/export";
+import { MessageText, SourceChip } from "../lib/format";
+import { CONFIDENCE_HELP_KEYS, CONFIDENCE_KEYS, locationText } from "../lib/formatHelpers";
 
 interface DetailPanelProps {
   trace?: RouteTrace;
+  request: RouteRequest;
   graph: TopologyGraph;
-  selection: { nodeId?: string; edgeId?: string };
+  selection: { nodeId?: string; edgeId?: string; issueId?: string };
+  collapsed: boolean;
+  previewAlternativeIndex: number | null;
+  onToggle: () => void;
   onStep: (step: RouteStep) => void;
   onJump: (line: number) => void;
+  onSelectIssue: (issue: ConfigIssue) => void;
+  onPreviewAlternative: (index: number | null) => void;
   onCopy: (text: string) => void;
 }
 
@@ -25,29 +42,85 @@ const STEP_ICONS: Record<RouteStep["phase"], string> = {
   limit: "⦸"
 };
 
-export function DetailPanel({ trace, graph, selection, onStep, onJump, onCopy }: DetailPanelProps) {
+const NODE_TYPE_KEYS: Record<TopologyNodeType, MessageKey> = {
+  entry: "canvas.entry",
+  server: "canvas.server",
+  route: "canvas.route",
+  upstream: "canvas.upstream",
+  target: "canvas.target",
+  variable: "canvas.variable"
+};
+
+export function DetailPanel({
+  trace,
+  request,
+  graph,
+  selection,
+  collapsed,
+  previewAlternativeIndex,
+  onToggle,
+  onStep,
+  onJump,
+  onSelectIssue,
+  onPreviewAlternative,
+  onCopy
+}: DetailPanelProps) {
   const { t } = useI18n();
   const selectedNode = selection.nodeId ? graph.nodes.find((node) => node.id === selection.nodeId) : undefined;
   const selectedEdge = selection.edgeId ? graph.edges.find((edge) => edge.id === selection.edgeId) : undefined;
 
   return (
-    <aside className="right-panel" aria-label={t("details.title")}>
-      <RouteResult trace={trace} onStep={onStep} onJump={onJump} onCopy={onCopy} />
-      {selectedNode ? <NodeDetails node={selectedNode} graph={graph} onJump={onJump} /> : null}
-      {selectedEdge ? <EdgeDetails edge={selectedEdge} onJump={onJump} /> : null}
+    <aside className={`right-panel ${collapsed ? "panel-collapsed" : ""}`} aria-label={t("details.title")}>
+      <button
+        type="button"
+        className="right-collapse-button"
+        aria-label={collapsed ? t("details.expand") : t("details.collapse")}
+        aria-expanded={!collapsed}
+        title={collapsed ? t("details.expand") : t("details.collapse")}
+        onClick={onToggle}
+      >
+        <ChevronRight size={17} aria-hidden="true" className={collapsed ? "rotated" : ""} />
+      </button>
+      <div className="right-panel__content">
+        <RouteResult
+          trace={trace}
+          request={request}
+          previewAlternativeIndex={previewAlternativeIndex}
+          onStep={onStep}
+          onJump={onJump}
+          onPreviewAlternative={onPreviewAlternative}
+          onCopy={onCopy}
+        />
+        {selectedNode ? (
+          <NodeDetails
+            node={selectedNode}
+            graph={graph}
+            onJump={onJump}
+            onSelectIssue={onSelectIssue}
+            onCopy={onCopy}
+          />
+        ) : null}
+        {selectedEdge ? <EdgeDetails edge={selectedEdge} graph={graph} onJump={onJump} /> : null}
+      </div>
     </aside>
   );
 }
 
 function RouteResult({
   trace,
+  request,
+  previewAlternativeIndex,
   onStep,
   onJump,
+  onPreviewAlternative,
   onCopy
 }: {
   trace?: RouteTrace;
+  request: RouteRequest;
+  previewAlternativeIndex: number | null;
   onStep: (step: RouteStep) => void;
   onJump: (line: number) => void;
+  onPreviewAlternative: (index: number | null) => void;
   onCopy: (text: string) => void;
 }) {
   const { t, message } = useI18n();
@@ -74,16 +147,28 @@ function RouteResult({
         >
           {t("route.confidence")}: {t(CONFIDENCE_KEYS[trace.confidence])}
         </span>
-        <button
-          type="button"
-          className="route-result__copy"
-          aria-label={t("route.copyTrace")}
-          title={t("route.copyTrace")}
-          onClick={() => onCopy(copyableTrace(trace, message))}
-        >
-          <Copy size={14} aria-hidden="true" />
-          <span>{t("route.copyTraceShort")}</span>
-        </button>
+        <div className="route-result__actions">
+          <button
+            type="button"
+            className="route-result__copy"
+            aria-label={t("route.copyCurl")}
+            title={t("route.copyCurl")}
+            onClick={() => onCopy(buildCurlCommand(request))}
+          >
+            <Terminal size={13} aria-hidden="true" />
+            <span>{t("route.copyCurlShort")}</span>
+          </button>
+          <button
+            type="button"
+            className="route-result__copy"
+            aria-label={t("route.copyTrace")}
+            title={t("route.copyTrace")}
+            onClick={() => onCopy(copyableTrace(trace, message))}
+          >
+            <Copy size={13} aria-hidden="true" />
+            <span>{t("route.copyTraceShort")}</span>
+          </button>
+        </div>
       </div>
       <p className="route-result__summary">
         <MessageText text={message(trace.summary)} />
@@ -97,6 +182,19 @@ function RouteResult({
         </p>
       ) : null}
       {trace.outcome.kind === "proxy" ? <ProxyOutcome trace={trace} /> : null}
+      {trace.outcome.static ? <StaticOutcome trace={trace} /> : null}
+      {trace.outcome.location ? (
+        <div className="outcome-card">
+          <span className="outcome-card__label">{t("route.redirectTarget")}</span>
+          <code className="outcome-card__value">{trace.outcome.location}</code>
+        </div>
+      ) : null}
+      {trace.outcome.body ? (
+        <div className="outcome-card">
+          <span className="outcome-card__label">{t("route.responseBody")}</span>
+          <code className="outcome-card__value">{trace.outcome.body}</code>
+        </div>
+      ) : null}
 
       <div className="route-trace" aria-label={t("route.trace")}>
         <h3>{t("route.trace")}</h3>
@@ -118,9 +216,9 @@ function RouteResult({
               </button>
               {step.sources.length > 0 ? (
                 <span className="route-step__sources">
-                  {step.sources.slice(0, 3).map((source, index) => (
+                  {step.sources.map((source, index) => (
                     <SourceChip key={`${step.id}-${index}`} location={source} onJump={onJump}>
-                      {locationText(source)}
+                      {locationText(source, t)}
                     </SourceChip>
                   ))}
                 </span>
@@ -131,29 +229,46 @@ function RouteResult({
       </div>
 
       {trace.alternatives.length > 0 ? (
-        <details className="route-alternatives">
+        <details className="route-alternatives" open={previewAlternativeIndex !== null}>
           <summary>
             {t("route.alternatives")} · {trace.alternatives.length}
           </summary>
+          {previewAlternativeIndex !== null ? (
+            <button type="button" className="route-alternatives__clear" onClick={() => onPreviewAlternative(null)}>
+              <span>{t("route.clearPreview")}</span>
+              <X size={12} aria-hidden="true" />
+            </button>
+          ) : null}
           <ul>
-            {trace.alternatives.map((alternative, index) => (
-              <li
-                key={`${alternative.summary.key}-${index}`}
-                className={`route-alternative confidence-${alternative.confidence}`}
-              >
-                <MessageText text={message(alternative.summary)} />
-                {alternative.assumptions.map((assumption, index) => (
-                  <MessageText key={index} text={message(assumption)} className="route-alternative__assumption" />
-                ))}
-                <ol>
-                  {alternative.steps.slice(1).map((step) => (
-                    <li key={step.id}>
-                      <MessageText text={message(step.title)} />
-                    </li>
-                  ))}
-                </ol>
-              </li>
-            ))}
+            {trace.alternatives.map((alternative, index) => {
+              const active = previewAlternativeIndex === index;
+              return (
+                <li
+                  key={`${alternative.summary.key}-${index}`}
+                  className={`route-alternative confidence-${alternative.confidence} ${active ? "is-previewing" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="route-alternative__trigger"
+                    aria-pressed={active}
+                    title={t("route.previewAlternative")}
+                    onClick={() => onPreviewAlternative(active ? null : index)}
+                  >
+                    <MessageText text={message(alternative.summary)} />
+                    {alternative.assumptions.map((assumption, idx) => (
+                      <MessageText key={idx} text={message(assumption)} className="route-alternative__assumption" />
+                    ))}
+                  </button>
+                  <ol>
+                    {alternative.steps.slice(1).map((step) => (
+                      <li key={step.id}>
+                        <MessageText text={message(step.title)} />
+                      </li>
+                    ))}
+                  </ol>
+                </li>
+              );
+            })}
           </ul>
         </details>
       ) : null}
@@ -188,11 +303,17 @@ function RouteResult({
 }
 
 function ProxyOutcome({ trace }: { trace: RouteTrace }) {
+  const { t } = useI18n();
   const proxy = trace.outcome.proxy;
   if (!proxy) return null;
 
   return (
     <div className="proxy-outcome">
+      <div className="proxy-outcome__badges">
+        <span className="proxy-badge">{proxy.protocol}</span>
+        {proxy.upstream ? <span className="proxy-badge">{proxy.upstream.balancing}</span> : null}
+        {proxy.websocketUpgrade ? <span className="proxy-badge proxy-badge--ws">{t("route.websocket")}</span> : null}
+      </div>
       <p>
         <span className="proxy-outcome__target">{proxy.target}</span>
         <span className="proxy-outcome__uri">{proxy.uri}</span>
@@ -204,12 +325,52 @@ function ProxyOutcome({ trace }: { trace: RouteTrace }) {
               <span>{backend.address}</span>
               <span className="backend__meta">
                 {backend.weight !== 1 ? `weight=${backend.weight}` : ""}
-                {backend.state !== "primary" ? backend.state : ""}
+                {backend.state !== "primary" ? ` ${backend.state}` : ""}
               </span>
             </li>
           ))}
         </ul>
       ) : null}
+      {proxy.headers.length > 0 ? (
+        <div className="proxy-outcome__headers">
+          <span className="outcome-card__label">{t("route.proxyHeaders")}</span>
+          <ul>
+            {proxy.headers.map((header, idx) => (
+              <li key={idx}>
+                <code>{header}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function StaticOutcome({ trace }: { trace: RouteTrace }) {
+  const { t } = useI18n();
+  const info = trace.outcome.static;
+  if (!info) return null;
+
+  return (
+    <div className="outcome-card">
+      <div>
+        <span className="outcome-card__label">{t("route.staticRoot")}</span>
+        <code className="outcome-card__value">{info.documentRoot}</code>
+      </div>
+      {info.file ? (
+        <div>
+          <span className="outcome-card__label">{t("route.staticFile")}</span>
+          <code className="outcome-card__value">{info.file}</code>
+        </div>
+      ) : null}
+      {info.indexFiles.length > 0 ? (
+        <div>
+          <span className="outcome-card__label">{t("route.staticIndex")}</span>
+          <code className="outcome-card__value">{info.indexFiles.join(", ")}</code>
+        </div>
+      ) : null}
+      {info.autoindex ? <span className="proxy-badge">{t("route.staticAutoindex")}</span> : null}
     </div>
   );
 }
@@ -217,13 +378,17 @@ function ProxyOutcome({ trace }: { trace: RouteTrace }) {
 function NodeDetails({
   node,
   graph,
-  onJump
+  onJump,
+  onSelectIssue,
+  onCopy
 }: {
   node: TopologyNode;
   graph: TopologyGraph;
   onJump: (line: number) => void;
+  onSelectIssue: (issue: ConfigIssue) => void;
+  onCopy: (text: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, message } = useI18n();
   const nodesById = new Map(graph.nodes.map((candidate) => [candidate.id, candidate]));
   const connections = graph.edges
     .filter((edge) => edge.source === node.id || edge.target === node.id)
@@ -236,7 +401,7 @@ function NodeDetails({
 
   return (
     <section className="node-details" aria-label={t("details.title")}>
-      <span className="detail-kind">{node.type}</span>
+      <span className="detail-kind">{t(NODE_TYPE_KEYS[node.type])}</span>
       <h2>{node.label}</h2>
       {node.subtitle ? <p className="node-details__subtitle">{node.subtitle}</p> : null}
       {node.location ? (
@@ -254,6 +419,19 @@ function NodeDetails({
           <SourceChip location={node.source} onJump={onJump} />
         </p>
       ) : null}
+      {node.raw ? (
+        <div className="node-details__raw">
+          <div className="node-details__raw-header">
+            <h3>{t("details.directives")}</h3>
+            <button type="button" aria-label={t("route.copyTraceShort")} onClick={() => onCopy(node.raw!)}>
+              <Copy size={12} aria-hidden="true" />
+            </button>
+          </div>
+          <pre>
+            <code>{node.raw}</code>
+          </pre>
+        </div>
+      ) : null}
       {connections.length > 0 ? (
         <div>
           <h3>{t("details.connections")}</h3>
@@ -270,23 +448,53 @@ function NodeDetails({
         <p>{t("details.noConnections")}</p>
       )}
       {related.length > 0 ? (
-        <p className="node-details__issues">
-          {t("details.relatedIssues")}: {related.length}
-        </p>
+        <div className="node-details__issues">
+          <h3>
+            {t("details.relatedIssues")} ({related.length})
+          </h3>
+          <ul>
+            {related.map((issue) => (
+              <li key={issue.id}>
+                <button type="button" className="node-details__issue-link" onClick={() => onSelectIssue(issue)}>
+                  <MessageText text={message({ key: issue.messageKey, params: issue.params })} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
     </section>
   );
 }
 
-function EdgeDetails({ edge, onJump }: { edge: TopologyEdge; onJump: (line: number) => void }) {
+function EdgeDetails({
+  edge,
+  graph,
+  onJump
+}: {
+  edge: TopologyEdge;
+  graph: TopologyGraph;
+  onJump: (line: number) => void;
+}) {
   const { t } = useI18n();
+  const sourceNode = graph.nodes.find((n) => n.id === edge.source);
+  const targetNode = graph.nodes.find((n) => n.id === edge.target);
+
   return (
     <section className="node-details" aria-label={t("details.title")}>
       <span className="detail-kind">{t("details.edge")}</span>
       <h2>{edge.label}</h2>
       <p>
-        {edge.source} → {edge.target}
+        {sourceNode?.label ?? edge.source} → {targetNode?.label ?? edge.target}
       </p>
+      {edge.sourceRaw ? (
+        <div className="node-details__raw">
+          <h3>{t("details.directives")}</h3>
+          <pre>
+            <code>{edge.sourceRaw}</code>
+          </pre>
+        </div>
+      ) : null}
       {edge.sourceLocation ? (
         <p className="node-details__source">
           <SourceChip location={edge.sourceLocation} onJump={onJump} />

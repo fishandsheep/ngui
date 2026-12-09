@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { splitCodeSpans } from "../i18n";
-import type { Confidence, SourceLocation } from "../engine";
-import type { MessageKey } from "../i18n/types";
+import { useI18n } from "../i18n/useI18n";
+import type { SourceLocation } from "../engine";
+import { locationText } from "./formatHelpers";
 
 /**
- * Small formatting helpers shared by every panel. Messages render `code`
+ * Small formatting components shared by every panel. Messages render `code`
  * spans between backticks; source locations render the way nginx reports
  * them (file:line) plus the line in the pasted text for editor jumps.
  */
@@ -27,16 +28,6 @@ export function MessageText({ text, className }: { text: string; className?: str
   );
 }
 
-export function locationText(location: SourceLocation): string {
-  return location.file ? `${location.file}:${location.fileLine ?? location.line}` : `line ${location.line}`;
-}
-
-export function locationTitle(location: SourceLocation): string {
-  return location.file
-    ? `${location.file}:${location.fileLine ?? location.line} (output line ${location.line})`
-    : `line ${location.line}`;
-}
-
 /** Non-interactive when no jump handler is given (e.g. inside an already clickable row). */
 export function SourceChip({
   location,
@@ -47,27 +38,17 @@ export function SourceChip({
   onJump?: (line: number) => void;
   children?: ReactNode;
 }) {
-  if (!onJump) return <span className="source-chip">{children ?? locationText(location)}</span>;
+  const { t } = useI18n();
+  const label = children ?? locationText(location, t);
+  if (!onJump) return <span className="source-chip">{label}</span>;
   return (
     <button
       type="button"
       className="source-chip"
-      title="Jump to the configuration line"
+      title={t("issues.jump", { line: location.line })}
       onClick={() => onJump(location.line)}
     >
-      {children ?? locationText(location)}
+      {label}
     </button>
   );
 }
-
-export const CONFIDENCE_KEYS: Record<Confidence, MessageKey> = {
-  high: "route.confidence.high",
-  medium: "route.confidence.medium",
-  low: "route.confidence.low"
-};
-
-export const CONFIDENCE_HELP_KEYS: Record<Confidence, MessageKey> = {
-  high: "route.confidenceHelp.high",
-  medium: "route.confidenceHelp.medium",
-  low: "route.confidenceHelp.low"
-};

@@ -45,4 +45,18 @@ describe("zh catalog parity", () => {
     );
     expect(unknown, `zh catalogs define unknown keys: ${unknown.join(", ")}`).toEqual([]);
   });
+
+  it("does not leave long English sentences untranslated in zh catalogs", () => {
+    const zhAll = { ...asRecord(uiZh), ...asRecord(engineZh) };
+    const enAll = { ...asRecord(uiEn), ...asRecord(engineEn) };
+    const untranslated = Object.keys(enAll).filter((key) => {
+      const enVal = enAll[key];
+      const zhVal = zhAll[key];
+      if (typeof enVal !== "string" || typeof zhVal !== "string") return false;
+      // Short brand/format labels and pure placeholder templates (e.g. `{request} → {where}`) are intentionally shared.
+      const staticText = enVal.replace(/\{[^}]+\}/g, "").replace(/[^\p{L}]/gu, "");
+      return staticText.length > 15 && enVal === zhVal;
+    });
+    expect(untranslated, `Untranslated zh strings: ${untranslated.join(", ")}`).toEqual([]);
+  });
 });

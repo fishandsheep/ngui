@@ -16,11 +16,11 @@
   --tour-bg: #ffffff;
   --tour-panel-2: #f0f3f8;
   --tour-line: #d8e0ec;
-  --tour-muted: #65758c;
+  --tour-muted: #52627a;
   --tour-text: #172033;
   --tour-button: #ffffff;
-  --tour-accent: #138a68;
-  --tour-accent-2: #2368d4;
+  --tour-accent: #0d7457;
+  --tour-accent-2: #1f5ec2;
 }
 
 .driver-popover.ngui-tour-popover {
@@ -54,7 +54,7 @@
 }
 
 .driver-popover.ngui-tour-popover .driver-popover-close-btn {
-  color: color-mix(in srgb, var(--tour-muted) 75%, transparent);
+  color: var(--tour-muted);
 }
 
 .driver-popover.ngui-tour-popover .driver-popover-close-btn:hover,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Driver } from "driver.js";
-import { useI18n } from "../i18n/react";
+import { useI18n } from "../i18n/useI18n";
 import type { Theme } from "./preferences";
 
 /** The guided tour, loaded only when it actually runs. */

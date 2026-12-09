@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { isLanguage, type Language } from "../i18n";
+import { en, zh } from "../i18n/locale";
 
 /**
  * Non-sensitive interface preferences only. Configuration text never touches
@@ -36,11 +37,15 @@ export function usePreferences() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = theme === "dark" ? "#0b1020" : "#f7f8fb";
     write(THEME_KEY, theme);
   }, [theme]);
 
   useEffect(() => {
     document.documentElement.lang = language === "zh" ? "zh-CN" : "en";
+    const title = (language === "zh" ? zh["app.title"] : en["app.title"]) ?? en["app.title"];
+    if (typeof title === "string") document.title = title;
     write(LANGUAGE_KEY, language);
   }, [language]);
 

@@ -3,9 +3,9 @@ import type { TopologyEdge, TopologyGraph, TopologyNode } from "../engine";
 
 /**
  * Canvas model: every server becomes a lane that contains its reachable
- * subgraph, so a virtual host can be read on its own. Node positions are
- * computed from scratch here; the interface preserves user-dragged positions
- * because engine ids are content-addressed.
+ * subgraph, and any unlinked definitions (unused upstreams, standalone maps)
+ * get their own lane so nothing silently vanishes. Parallel edges receive
+ * curve offsets so labels never stack invisibly.
  */
 
 export type LayoutDirection = "horizontal" | "vertical";
@@ -13,6 +13,8 @@ export type LayoutDirection = "horizontal" | "vertical";
 export interface FlowHighlight {
   nodeIds: string[];
   edgeIds: string[];
+  /** Active server node id for scoping shared-upstream highlights to the traced lane. */
+  serverNodeId?: string;
   active: boolean;
 }
 
@@ -35,18 +37,19 @@ const ranks: Record<TopologyNode["type"], number> = {
 };
 
 const horizontalRankGap = 290;
-const horizontalNodeGap = 132;
-const verticalRankGap = 180;
+const horizontalNodeGap = 136;
+const verticalRankGap = 185;
 const verticalNodeGap = 250;
 const start = 80;
 const lanePaddingX = 28;
-const lanePaddingY = 26;
+const lanePaddingTop = 52;
+const lanePaddingBottom = 26;
 const laneGap = 72;
-const groupNodeWidth = 216;
-const groupNodeHeight = 78;
-const groupMinWidth = 320;
-const groupMinHeight = 148;
-const groupBoundsPadding = 18;
+const groupNodeWidth = 220;
+const groupNodeHeight = 84;
+const groupMinWidth = 340;
+const groupMinHeight = 172;
+const groupBoundsPadding = 20;
 
 export interface FlowData {
   node?: TopologyNode;
@@ -54,6 +57,7 @@ export interface FlowData {
   nodeId?: string;
   label?: string;
   subtitle?: string;
+  laneKind?: "http" | "stream" | "unlinked";
   entryCount?: number;
   selected?: boolean;
   offset?: number;
@@ -108,19 +112,40 @@ function buildFlatElements(input: BuildInput): { nodes: Node[]; edges: Edge[] } 
     });
   }
 
+  // O(N) pre-bucketed positions.
+  const buckets = new Map<number, TopologyNode[]>();
+  for (const node of graph.nodes) {
+    const rank = ranks[node.type];
+    const bucket = buckets.get(rank);
+    if (bucket) bucket.push(node);
+    else buckets.set(rank, [node]);
+  }
+  const indexById = new Map<string, number>();
+  for (const bucket of buckets.values()) {
+    bucket.forEach((node, idx) => indexById.set(node.id, idx));
+  }
+
+  const highlightNodeSet = new Set(highlight.nodeIds);
   const nodes = graph.nodes.map((node) => {
+    const rank = ranks[node.type];
+    const idx = indexById.get(node.id) ?? 0;
+    const position =
+      layout === "horizontal"
+        ? { x: start + rank * horizontalRankGap, y: start + idx * horizontalNodeGap }
+        : { x: start + idx * verticalNodeGap, y: start + rank * verticalRankGap };
     const dimmed = dimState({
       id: node.id,
       selectedId: selectedNodeId,
       matchedNodeIds,
       queryActive,
       connected,
-      highlight
+      highlightActive: highlight.active,
+      highlighted: highlightNodeSet.has(node.id)
     });
     return {
       id: node.id,
       type: "nginxNode",
-      position: flatPosition(graph, node, layout),
+      position,
       data: {
         node,
         matches: matchedNodeIds.has(node.id),
@@ -131,22 +156,39 @@ function buildFlatElements(input: BuildInput): { nodes: Node[]; edges: Edge[] } 
     };
   });
 
-  return { nodes, edges: buildEdges(input, null) };
+  return { nodes, edges: buildFlatEdges(input, matchedNodeIds) };
 }
 
-function flatPosition(graph: TopologyGraph, node: TopologyNode, layout: LayoutDirection) {
-  const buckets = new Map<number, TopologyNode[]>();
-  for (const other of graph.nodes) {
-    const rank = ranks[other.type];
-    const bucket = buckets.get(rank);
-    if (bucket) bucket.push(other);
-    else buckets.set(rank, [other]);
+function computeParallelOffsets(edgeList: TopologyEdge[]): Map<string, number> {
+  const groups = new Map<string, TopologyEdge[]>();
+  for (const edge of edgeList) {
+    const pairKey = edge.source < edge.target ? `${edge.source}|${edge.target}` : `${edge.target}|${edge.source}`;
+    pushMap(groups, pairKey, edge);
   }
-  const index = (buckets.get(ranks[node.type]) ?? []).findIndex((item) => item.id === node.id);
-  const rank = ranks[node.type];
-  return layout === "horizontal"
-    ? { x: start + rank * horizontalRankGap, y: start + index * horizontalNodeGap }
-    : { x: start + index * verticalNodeGap, y: start + rank * verticalRankGap };
+  const offsets = new Map<string, number>();
+  for (const group of groups.values()) {
+    if (group.length <= 1) {
+      offsets.set(group[0].id, 0);
+      continue;
+    }
+    const step = 34;
+    const center = (group.length - 1) / 2;
+    group.forEach((edge, idx) => {
+      offsets.set(edge.id, Math.round((idx - center) * step));
+    });
+  }
+  return offsets;
+}
+
+interface LaneSpec {
+  id: string;
+  label: string;
+  subtitle?: string;
+  laneKind: "http" | "stream" | "unlinked";
+  serverNodeId?: string;
+  entryCount: number;
+  nodeIds: Set<string>;
+  edgeIds: Set<string>;
 }
 
 function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } | null {
@@ -165,7 +207,8 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     pushMap(adjacency, edge.source, edge.target);
   });
 
-  const lanes = serverNodes.map((server) => {
+  const placedNodeIds = new Set<string>();
+  const lanes: LaneSpec[] = serverNodes.map((server) => {
     const nodeIds = reachableNodeIds(server.id, adjacency);
     nodeIds.add(server.id);
     const directEntries = (incomingEdges.get(server.id) ?? [])
@@ -179,9 +222,42 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     (incomingEdges.get(server.id) ?? []).forEach((edge) => {
       if (directEntries.some((entry) => entry.id === edge.source)) edgeIds.add(edge.id);
     });
+    nodeIds.forEach((id) => placedNodeIds.add(id));
 
-    return { server, directEntries, nodeIds, edgeIds };
+    return {
+      id: server.id,
+      label: server.label,
+      subtitle: summarizeEntries(directEntries),
+      laneKind: server.subtitle === "stream" ? "stream" : "http",
+      serverNodeId: server.id,
+      entryCount: directEntries.length,
+      nodeIds,
+      edgeIds
+    };
   });
+
+  // Collect any orphan/unlinked definitions (unused upstreams, standalone maps & their backends) into a dedicated lane.
+  const orphanNodeIds = new Set<string>();
+  for (const node of graph.nodes) {
+    if (!placedNodeIds.has(node.id)) orphanNodeIds.add(node.id);
+  }
+  if (orphanNodeIds.size > 0) {
+    const orphanEdgeIds = new Set<string>();
+    for (const edge of graph.edges) {
+      if (orphanNodeIds.has(edge.source) && orphanNodeIds.has(edge.target)) {
+        orphanEdgeIds.add(edge.id);
+      }
+    }
+    lanes.push({
+      id: "__unlinked__",
+      label: "",
+      subtitle: undefined,
+      laneKind: "unlinked",
+      entryCount: 0,
+      nodeIds: orphanNodeIds,
+      edgeIds: orphanEdgeIds
+    });
+  }
 
   const matchedNodeIds = new Set(
     input.queryActive
@@ -191,17 +267,20 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
   const connectedLayoutIds = new Set<string>();
   if (input.selectedNodeId) {
     lanes.forEach((lane) => {
-      connectedLayoutIds.add(`${lane.server.id}::${input.selectedNodeId}`);
+      if (!lane.nodeIds.has(input.selectedNodeId!)) return;
+      connectedLayoutIds.add(`${lane.id}::${input.selectedNodeId}`);
       graph.edges.forEach((edge) => {
         if (!lane.edgeIds.has(edge.id)) return;
         if (edge.source === input.selectedNodeId || edge.target === input.selectedNodeId) {
-          connectedLayoutIds.add(`${lane.server.id}::${edge.source}`);
-          connectedLayoutIds.add(`${lane.server.id}::${edge.target}`);
+          connectedLayoutIds.add(`${lane.id}::${edge.source}`);
+          connectedLayoutIds.add(`${lane.id}::${edge.target}`);
         }
       });
     });
   }
 
+  const highlightNodeSet = new Set(input.highlight.nodeIds);
+  const highlightEdgeSet = new Set(input.highlight.edgeIds);
   const nodes: Node[] = [];
   const edges: Edge[] = [];
   let laneCursorX = start;
@@ -222,7 +301,7 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     });
 
     const maxBucketSize = Math.max(1, ...[...buckets.values()].map((bucket) => bucket.length));
-    const horizontalCenter = lanePaddingY + ((maxBucketSize - 1) * horizontalNodeGap) / 2;
+    const horizontalCenter = lanePaddingTop + ((maxBucketSize - 1) * horizontalNodeGap) / 2;
     const verticalCenter = lanePaddingX + ((maxBucketSize - 1) * verticalNodeGap) / 2;
 
     const positioned = laneNodes.map((node) => ({
@@ -238,24 +317,28 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
           ? horizontalCenter -
             ((bucketSize(buckets, node.type) - 1) * horizontalNodeGap) / 2 +
             indexInBucket(buckets, node) * horizontalNodeGap
-          : lanePaddingY + ranks[node.type] * verticalRankGap
+          : lanePaddingTop + ranks[node.type] * verticalRankGap
     }));
 
     const bounds = computeLaneBounds(positioned);
     const laneOffset = { x: laneCursorX, y: laneCursorY };
-    const laneId = `server-group-${lane.server.id}`;
+    const laneId = `server-group-${lane.id}`;
+    // Scope trace highlight to the traced server's lane so shared upstreams don't bleed into unrelated server lanes.
+    const laneMatchesHighlightServer =
+      !input.highlight.serverNodeId || lane.serverNodeId === input.highlight.serverNodeId;
 
     nodes.push({
       id: laneId,
       type: "laneGroup",
       position: laneOffset,
       data: {
-        label: lane.server.label,
-        subtitle: summarizeEntries(lane.directEntries),
-        entryCount: lane.directEntries.length,
+        label: lane.label,
+        subtitle: lane.subtitle,
+        laneKind: lane.laneKind,
+        entryCount: lane.entryCount,
         matches: false,
         related: false,
-        dimmed: false,
+        dimmed: input.highlight.active && !laneMatchesHighlightServer,
         layout: input.layout
       },
       draggable: false,
@@ -268,15 +351,17 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
     });
 
     positioned.forEach(({ node, x, y }) => {
-      const layoutId = `${lane.server.id}::${node.id}`;
+      const layoutId = `${lane.id}::${node.id}`;
+      const highlighted = laneMatchesHighlightServer && highlightNodeSet.has(node.id);
       const dimmed = dimState({
         id: node.id,
         selectedId: input.selectedNodeId,
         matchedNodeIds,
         queryActive: input.queryActive,
         connected: connectedLayoutIds,
-        highlight: input.highlight,
-        prefix: lane.server.id
+        highlightActive: input.highlight.active,
+        highlighted,
+        prefix: lane.id
       });
       nodes.push({
         id: layoutId,
@@ -293,9 +378,13 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
       });
     });
 
-    graph.edges.forEach((edge) => {
-      if (!lane.edgeIds.has(edge.id) || !lane.nodeIds.has(edge.source) || !lane.nodeIds.has(edge.target)) return;
-      const highlightedEdge = input.highlight.edgeIds.includes(edge.id);
+    const laneEdges = graph.edges.filter(
+      (edge) => lane.edgeIds.has(edge.id) && lane.nodeIds.has(edge.source) && lane.nodeIds.has(edge.target)
+    );
+    const offsets = computeParallelOffsets(laneEdges);
+
+    laneEdges.forEach((edge) => {
+      const highlightedEdge = laneMatchesHighlightServer && highlightEdgeSet.has(edge.id);
       const selected =
         highlightedEdge ||
         Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) ||
@@ -315,16 +404,24 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
         (input.highlight.active && !highlightedEdge)
       );
       edges.push({
-        id: `${lane.server.id}::${edge.id}`,
-        source: `${lane.server.id}::${edge.source}`,
-        target: `${lane.server.id}::${edge.target}`,
+        id: `${lane.id}::${edge.id}`,
+        source: `${lane.id}::${edge.source}`,
+        target: `${lane.id}::${edge.target}`,
         sourceHandle: input.layout === "vertical" ? "source-bottom" : "source-right",
         targetHandle: input.layout === "vertical" ? "target-top" : "target-left",
         animated: false,
         label: edge.label,
         type: "flowEdge",
         className: edgeClassName(edge, { selected, highlightedEdge, matches, dimmed }),
-        data: { edge, selected, matches, related: false, dimmed, offset: 0, layout: input.layout } satisfies FlowData,
+        data: {
+          edge,
+          selected,
+          matches,
+          related: false,
+          dimmed,
+          offset: offsets.get(edge.id) ?? 0,
+          layout: input.layout
+        } satisfies FlowData,
         style: { strokeWidth: selected ? 3 : 2, opacity: dimmed ? 0.18 : 1 }
       });
     });
@@ -336,9 +433,11 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
   return { nodes, edges };
 }
 
-function buildEdges(input: BuildInput, prefix: string | null): Edge[] {
+function buildFlatEdges(input: BuildInput, matchedNodeIds: Set<string>): Edge[] {
+  const highlightEdgeSet = new Set(input.highlight.edgeIds);
+  const offsets = computeParallelOffsets(input.graph.edges);
   return input.graph.edges.map((edge) => {
-    const highlightedEdge = input.highlight.edgeIds.includes(edge.id);
+    const highlightedEdge = highlightEdgeSet.has(edge.id);
     const selected =
       highlightedEdge ||
       Boolean(input.selectedEdgeId && edge.id === input.selectedEdgeId) ||
@@ -346,25 +445,32 @@ function buildEdges(input: BuildInput, prefix: string | null): Edge[] {
     const matches =
       input.queryActive &&
       (Boolean(edge.label?.toLowerCase().includes(input.lowerQuery)) ||
-        input.graph.nodes
-          .filter((node) => searchable(node).includes(input.lowerQuery))
-          .some((node) => node.id === edge.source || node.id === edge.target));
+        matchedNodeIds.has(edge.source) ||
+        matchedNodeIds.has(edge.target));
     const dimmed = Boolean(
       (input.selectedNodeId && !selected) ||
       (input.queryActive && !matches) ||
       (input.highlight.active && !highlightedEdge)
     );
     return {
-      id: prefix ? `${prefix}::${edge.id}` : edge.id,
-      source: prefix ? `${prefix}::${edge.source}` : edge.source,
-      target: prefix ? `${prefix}::${edge.target}` : edge.target,
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
       sourceHandle: input.layout === "vertical" ? "source-bottom" : "source-right",
       targetHandle: input.layout === "vertical" ? "target-top" : "target-left",
       animated: false,
       label: edge.label,
       type: "flowEdge",
       className: edgeClassName(edge, { selected, highlightedEdge, matches, dimmed }),
-      data: { edge, selected, matches, related: false, dimmed, offset: 0, layout: input.layout } satisfies FlowData,
+      data: {
+        edge,
+        selected,
+        matches,
+        related: false,
+        dimmed,
+        offset: offsets.get(edge.id) ?? 0,
+        layout: input.layout
+      } satisfies FlowData,
       style: { strokeWidth: selected ? 3 : 2, opacity: dimmed ? 0.18 : 1 }
     };
   });
@@ -391,17 +497,18 @@ function dimState(state: {
   matchedNodeIds: Set<string>;
   queryActive: boolean;
   connected: Set<string>;
-  highlight: FlowHighlight;
+  highlightActive: boolean;
+  highlighted: boolean;
   prefix?: string;
 }) {
   const related =
-    state.highlight.nodeIds.includes(state.id) ||
+    state.highlighted ||
     (state.selectedId
       ? state.connected.has(state.prefix ? `${state.prefix}::${state.id}` : state.id) || state.connected.has(state.id)
       : false);
   const dimmedBySelection = Boolean(state.selectedId && !related && state.selectedId !== state.id);
   const dimmedByQuery = state.queryActive && !state.matchedNodeIds.has(state.id);
-  const dimmedByHighlight = state.highlight.active && !related;
+  const dimmedByHighlight = state.highlightActive && !related;
   return dimmedBySelection || dimmedByQuery || dimmedByHighlight;
 }
 
@@ -456,9 +563,15 @@ function indexInBucket(buckets: Map<number, TopologyNode[]>, node: TopologyNode)
 function computeLaneBounds(nodes: Array<{ x: number; y: number }>) {
   if (nodes.length === 0) return { minX: 0, minY: 0, width: groupMinWidth, height: groupMinHeight };
   const minX = Math.min(...nodes.map((node) => node.x)) - groupBoundsPadding;
+  const minY = Math.min(...nodes.map((node) => node.y)) - lanePaddingTop;
   const maxX = Math.max(...nodes.map((node) => node.x + groupNodeWidth)) + groupBoundsPadding;
-  const maxY = Math.max(...nodes.map((node) => node.y + groupNodeHeight)) + groupBoundsPadding;
-  return { minX, minY: 0, width: Math.max(groupMinWidth, maxX - minX), height: Math.max(groupMinHeight, maxY) };
+  const maxY = Math.max(...nodes.map((node) => node.y + groupNodeHeight)) + lanePaddingBottom;
+  return {
+    minX,
+    minY,
+    width: Math.max(groupMinWidth, maxX - minX),
+    height: Math.max(groupMinHeight, maxY - minY)
+  };
 }
 
 function summarizeEntries(entries: TopologyNode[]) {

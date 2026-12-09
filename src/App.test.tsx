@@ -220,4 +220,42 @@ describe("workspace", () => {
     expect(container).toHaveTextContent("Something went wrong");
     expect(container).toHaveTextContent("Reset the workspace");
   });
+
+  it("keeps live tracing active and preserves user-typed requests while editing the config", async () => {
+    render(<AppRoot />);
+    const input = await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+    await waitFor(() => expect(input).toHaveValue("https://example.com/api/"), { timeout: 4000 });
+
+    fireEvent.change(input, { target: { value: "https://example.com/ws" } });
+    const result = await screen.findByRole("region", { name: "Route result" }, { timeout: 6000 });
+    await waitFor(() => expect(result).toHaveTextContent(/app_pool/), { timeout: 4000 });
+
+    // Edit the config without touching the request bar: the custom URL and live trace stay active.
+    const editor = screen.getByRole("textbox", { name: "Nginx configuration" }) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: `${editor.value}\n# user comment` } });
+
+    await waitFor(() => expect(input).toHaveValue("https://example.com/ws"), { timeout: 2000 });
+    await waitFor(() => expect(result).toHaveTextContent(/app_pool/), { timeout: 4000 });
+  }, 15000);
+
+  it("supports HTTP method, headers/assumptions drawer, and keyboard shortcuts dialog", async () => {
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
+
+    // Method selector
+    const methodSelect = screen.getByRole("combobox", { name: "HTTP method" });
+    fireEvent.change(methodSelect, { target: { value: "POST" } });
+    expect(methodSelect).toHaveValue("POST");
+
+    // Options drawer: headers + filesystem toggle
+    fireEvent.click(screen.getByRole("button", { name: "Headers & assumptions" }));
+    fireEvent.click(screen.getByRole("button", { name: "+ WebSocket" }));
+    expect(screen.getByText(/Upgrade: websocket/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "File missing" }));
+    expect(screen.getByRole("radio", { name: "File missing" })).toHaveAttribute("aria-checked", "true");
+
+    // Keyboard shortcuts modal via `?`
+    fireEvent.keyDown(document.body, { key: "?" });
+    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+  });
 });
