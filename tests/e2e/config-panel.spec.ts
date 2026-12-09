@@ -16,7 +16,7 @@ test("keeps the configuration editor visible", async ({ page }) => {
 
 test("loads an example from the menu", async ({ page }) => {
   const editor = page.getByRole("textbox", { name: "Nginx configuration" });
-  await expect(editor).toContainText(/upstream app_servers|proxy_pass/);
+  await expect(editor).toContainText(/upstream app_pool|proxy_pass/);
 
   await page.getByRole("button", { name: "Examples" }).click();
   const listbox = page.getByRole("listbox", { name: "Examples" });

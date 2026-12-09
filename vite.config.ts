@@ -45,8 +45,21 @@ function contentSecurityPolicyPlugin(): Plugin {
 }
 
 export default defineConfig({
-  base: process.env.GITHUB_ACTIONS ? "/ngui/" : "/",
+  base: process.env.NGUI_BASE ?? (process.env.GITHUB_ACTIONS ? "/ngui/" : "/"),
   plugins: [react(), contentSecurityPolicyPlugin()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "react-vendor", test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: "reactflow", test: /[\\/]node_modules[\\/](reactflow|@reactflow|d3-)[\\/]/ },
+            { name: "icons", test: /[\\/]node_modules[\\/]lucide-react[\\/]/ }
+          ]
+        }
+      }
+    }
+  },
   test: {
     environment: "jsdom",
     exclude: ["node_modules", "dist", "tests/e2e/**"],

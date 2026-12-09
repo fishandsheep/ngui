@@ -30,25 +30,26 @@ The current line is `v0.2.0-beta.1`. It targets current desktop Chrome, Firefox,
 
 ## What it does
 
-- **Request tracing, not form-filling.** One input takes any request: full URL, `host:port/path`, or a bare path. The workspace prefills the first configured route and traces it live as you edit — no host/path/scheme form to fill.
-- **Step-by-step traces with evidence.** Every step cites the configuration line it comes from, states _why_ the server or location matched, and shows the request as the backend receives it. Confidence is stated per trace (`high` / `medium` / `low`), with alternative outcomes for `if` blocks and filesystem assumptions, and explicit limitations instead of guesses.
-- **A real matching engine.** Exact → longest-prefix (`^~` aware) → first-regex-per-level location precedence, server-name order (exact → leading wildcard → trailing wildcard → regex), prefix-vs-URI `proxy_pass` replacement rules, URI change caps, `error_page` interaction with `return` — the rules that decide where a request actually goes.
-- **PCRE honesty.** Regexes are translated from PCRE to JavaScript where the translation is sound. A pattern the engine cannot evaluate is reported as _unknown_, never silently treated as "no match". Patterns with catastrophic backtracking potential are flagged.
-- **~40 configuration checks.** Parse errors and semantic checks (empty upstreams, TLS gaps, duplicate listeners, unreachable locations, risky `proxy_pass` URI forms, embedded credentials…) appear in one list with severity filters. Clicking an issue jumps to its line, highlights the route on the canvas, and explains the trace connection.
-- **A topology worth reading.** React Flow canvas with lanes, zoom, minimap, drag-to-rearrange, layout rotation, search with match highlighting, and automatic dimming of everything off the traced route.
-- **Exports you control.** PNG of the canvas; JSON (`schemaVersion: 2`) where source directives and the current trace are opt-in. A credential scan warns before anything with an embedded secret is written out.
-- **Guided tour and bilingual UI.** The tour auto-starts on a first visit and replays from the toolbar. The interface ships in English and Chinese.
+- **Request tracing, not form-filling.** One input takes any request: full URL, `host:port/path`, or a bare path — paired with an HTTP method selector, expandable custom request headers (with one-click WebSocket, `X-Forwarded-Proto`, and `Authorization` presets), and interactive filesystem assumption toggles (`auto` / `file exists` / `file missing`). Live tracing stays active as you edit without overwriting your request.
+- **Step-by-step traces with evidence.** Every step cites the configuration line it comes from, states _why_ the server or location matched, and shows what the backend receives (including protocol, balancing method, WebSocket upgrade status, effective `proxy_set_header` table, and one-click `curl` copy). Confidence is stated per trace (`high` / `medium` / `low`), with clickable alternative branch previews for `if` blocks and filesystem assumptions.
+- **A real matching engine.** Multi-file `nginx -T` include resolution, dual-stack IPv4/IPv6 listeners, exact → longest-prefix (`^~` aware) → first-regex-per-level location precedence with regex captures (`$1`, `(?<name>...)`), server-name order (exact → leading wildcard → trailing wildcard → regex), `try_files` precontent phase before `fastcgi_pass`/`proxy_pass`, braced `${var}` interpolation, prefix-vs-URI `proxy_pass` replacement, `error_page` bare `=` status adoption, standalone `allow`/`deny` and `limit_except` (`GET` implies `HEAD`).
+- **PCRE honesty.** Regexes are translated from PCRE to JavaScript where the translation is sound. Possessive quantifiers, atomic groups, scoped inline flags, and other browser-irreproducible constructs are reported as _unknown_, never silently approximated or treated as "no match". Patterns with catastrophic backtracking potential are flagged, and worker timeouts return a structured timeout trace without blocking the UI thread.
+- **50+ configuration & Gixy-class security checks.** Parse errors, nginx self-test diagnostics, semantic checks, and security checks (CRLF / HTTP response splitting, SSRF via client-controlled `proxy_pass`, `Host` spoofing via `$http_host`, `alias` path traversal, `add_header` & `proxy_set_header` inheritance wipes, `allow` without `deny all`, location `if` hazards, `merge_slashes off`, `keepalive` without HTTP/1.1, embedded credentials…) appear in one filterable, searchable list wired to gutter markers, editor lines, and canvas highlights.
+- **A topology worth reading.** React Flow canvas with L7 HTTP, L4 Stream, and unlinked-definition lanes, parallel edge curving, zoom, color-coded minimap, drag-to-rearrange, layout rotation, search with match highlighting, and lane-scoped dimming of everything off the traced route.
+- **Exports you control.** Export JSON (`schemaVersion: 2`), full-bounds PNG, Markdown diagnostic reports, or Mermaid diagrams — with opt-in source directives/traces, one-click hostname/IP/credential redaction, and a credential warning before anything leaves the browser.
+- **Editor productivity & accessibility.** XSS-safe syntax highlighting, error/warning gutter markers, built-in `Ctrl+F` find bar, `nginx -T` multi-file jump menu, WCAG 2.1 AA contrast in both dark and light themes, keyboard shortcuts modal (`?`), visible status toasts, guided tour, and full English/Chinese UI.
 
 ## Keyboard
 
-| Key       | Action                                 |
-| --------- | -------------------------------------- |
-| `/`       | Focus topology search                  |
-| `r`       | Focus the request bar                  |
-| `f`       | Fit the topology to the view           |
-| `[` / `]` | Cycle through configuration issues     |
-| `?`       | Show the shortcut list                 |
-| `Esc`     | Clear the selection / dismiss the tour |
+| Key        | Action                                 |
+| ---------- | -------------------------------------- |
+| `/`        | Focus topology search                  |
+| `r`        | Focus the request bar                  |
+| `f`        | Fit the topology to the view           |
+| `[` / `]`  | Cycle through configuration issues     |
+| `Ctrl`+`F` | Find in configuration editor           |
+| `?`        | Open keyboard shortcuts dialog         |
+| `Esc`      | Clear selection / close dialog or tour |
 
 ## Quick start
 

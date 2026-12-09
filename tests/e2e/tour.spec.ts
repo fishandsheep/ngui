@@ -20,7 +20,7 @@ test("replays the tour from the toolbar button", async ({ page }) => {
   await page.goto("/");
   await dismissFirstVisitTour(page);
 
-  await page.getByRole("button", { name: /Start the guided tour|开始功能导览/ }).click();
+  await page.getByRole("button", { name: /Start the guided tour|引导教程/ }).click();
   const popover = page.locator(".driver-popover");
   await expect(popover).toBeVisible();
   await expect(popover).toContainText(/Welcome to Nginx UI|欢迎使用 Nginx UI/);
