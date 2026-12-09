@@ -50,7 +50,8 @@ describe("virtual server selection", () => {
     expect(run(vhosts, http("/", { host: "x.wild.example.com" })).trace.server?.reason).toBe("wildcard-head");
     expect(run(vhosts, http("/", { host: "a.b.wild.example.com" })).trace.server?.reason).toBe("wildcard-head");
     expect(run(vhosts, http("/", { host: "wild.example.com" })).trace.server?.reason).not.toBe("wildcard-head");
-    expect(run(vhosts, http("/", { host: "dot.example.com" })).trace.server?.reason).toBe("wildcard-head");
+    // `.dot.example.com` acts as an exact match for the bare domain and a leading wildcard for subdomains.
+    expect(run(vhosts, http("/", { host: "dot.example.com" })).trace.server?.reason).toBe("exact");
     expect(run(vhosts, http("/", { host: "sub.dot.example.com" })).trace.server?.reason).toBe("wildcard-head");
     expect(run(vhosts, http("/", { host: "mail.example.org" })).trace.server?.reason).toBe("wildcard-tail");
     expect(run(vhosts, http("/", { host: "webmail.example.org" })).trace.server?.reason).not.toBe("wildcard-tail");
@@ -389,7 +390,7 @@ describe("content phase", () => {
     const { trace } = run(redirected, http("/posts?q=nginx"));
     expect(trace.outcome).toMatchObject({
       kind: "proxy",
-      proxy: { protocol: "unix", target: "unix:/run/php.sock", uri: "/index.php?q=nginx" }
+      proxy: { protocol: "fastcgi", target: "unix:/run/php.sock", uri: "/index.php?q=nginx" }
     });
     expect(trace.alternatives[0]?.outcome.kind).toBe("static");
   });
@@ -523,8 +524,15 @@ describe("error pages", () => {
   });
 
   it("supports response code overwrites and named locations", () => {
+    // Bare `=` adopts the target handler's response status (200 from `location @auth`).
     const auth = run(config, http("/auth")).trace;
-    expect(auth.outcome).toMatchObject({ kind: "return", status: 401, body: "who" });
+    expect(auth.outcome).toMatchObject({ kind: "return", status: 200, body: "who" });
+    // Without `=`, nginx keeps the original error status (401).
+    const kept = run(
+      `http { server { listen 80; server_name a.example; error_page 401 @auth; location /auth { return 401; } location @auth { return 200 "who"; } } }`,
+      http("/auth")
+    ).trace;
+    expect(kept.outcome).toMatchObject({ kind: "return", status: 401, body: "who" });
     const rewritten = run(
       `http { server { listen 80; server_name a.example; error_page 403 =200 /ok; location / { return 403; } location /ok { return 200; } } }`,
       http("/")

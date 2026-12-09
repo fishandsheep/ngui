@@ -105,6 +105,7 @@ export interface MapEntryModel {
 export interface MapModel {
   id: string;
   directive: NginxBlock;
+  context: ServerContext;
   source: string;
   target: string;
   hostnames: boolean;
@@ -122,6 +123,10 @@ export interface ConfigModel {
   maps: MapModel[];
   /** The first `http` block, used for inherited settings. */
   http?: NginxBlock;
+  /** The first `stream` block, used for inherited stream settings. */
+  stream?: NginxBlock;
+  /** IDs of `include` directives that matched at least one file dumped in `nginx -T`. */
+  resolvedIncludes: Set<string>;
   mergeSlashes: boolean;
   /** True when parse errors or truncation left parts of the configuration unread. */
   incomplete: boolean;
@@ -158,6 +163,8 @@ const BALANCING_DIRECTIVES: Record<string, BalancingMethod> = {
 
 export function buildConfigModel(root: NginxBlock): ConfigModel {
   const http = root.children.find((child): child is NginxBlock => "children" in child && child.name === "http");
+  const stream = root.children.find((child): child is NginxBlock => "children" in child && child.name === "stream");
+  const { fileContexts, resolvedIncludes } = resolveIncludedContexts(root);
   const model: ConfigModel = {
     root,
     servers: [],
@@ -166,28 +173,135 @@ export function buildConfigModel(root: NginxBlock): ConfigModel {
     upstreams: new Map(),
     maps: [],
     http,
+    stream,
+    resolvedIncludes,
     mergeSlashes: readMergeSlashes(http),
     incomplete: false
   };
 
   for (const directive of iterBlocks(root)) {
     if (directive.name === "server") {
-      const context = contextOf(directive);
+      const context = resolveBlockContext(directive, fileContexts, Boolean(http), Boolean(stream));
       if (context !== "http" && context !== "stream") continue;
       const server = buildServer(directive, context);
       model.servers.push(server);
       (context === "http" ? model.httpServers : model.streamServers).push(server);
     } else if (directive.name === "upstream") {
-      const upstream = buildUpstream(directive, contextOf(directive) === "stream" ? "stream" : "http");
+      const resolved = resolveBlockContext(directive, fileContexts, Boolean(http), Boolean(stream));
+      const context: ServerContext = resolved === "stream" ? "stream" : "http";
+      const upstream = buildUpstream(directive, context);
       const existing = model.upstreams.get(upstream.name);
       if (existing) existing.push(upstream);
       else model.upstreams.set(upstream.name, [upstream]);
     } else if (directive.name === "map") {
-      model.maps.push(buildMap(directive));
+      const resolved = resolveBlockContext(directive, fileContexts, Boolean(http), Boolean(stream));
+      model.maps.push(buildMap(directive, resolved === "stream" ? "stream" : "http"));
     }
   }
 
   return model;
+}
+
+const HTTP_SERVER_CUES = new Set([
+  "location",
+  "server_name",
+  "root",
+  "alias",
+  "return",
+  "rewrite",
+  "try_files",
+  "fastcgi_pass",
+  "grpc_pass",
+  "add_header"
+]);
+
+function resolveBlockContext(
+  directive: NginxBlock,
+  fileContexts: Map<string, ServerContext>,
+  hasHttp: boolean,
+  hasStream: boolean
+): ServerContext | "mail" | "other" {
+  const direct = contextOf(directive);
+  if (direct !== "other") return direct;
+
+  // Root-level blocks dumped by `nginx -T` after `http { include ...; }` or pasted standalone.
+  if (directive.loc.file) {
+    const mapped = fileContexts.get(directive.loc.file);
+    if (mapped) return mapped;
+  }
+
+  if (directive.name === "server") {
+    const looksHttp = directive.children.some((child) => HTTP_SERVER_CUES.has(child.name));
+    if (looksHttp) return "http";
+    if (hasStream && !hasHttp) return "stream";
+    return "http";
+  }
+  return hasStream && !hasHttp ? "stream" : "http";
+}
+
+function resolveIncludedContexts(root: NginxBlock) {
+  const fileContexts = new Map<string, ServerContext>();
+  const resolvedIncludes = new Set<string>();
+  const dumpedFiles = new Set<string>();
+
+  for (const child of root.children) {
+    if (child.loc.file) dumpedFiles.add(child.loc.file);
+  }
+  if (dumpedFiles.size === 0) return { fileContexts, resolvedIncludes };
+
+  const files = [...dumpedFiles];
+  for (const block of iterBlocks(root)) {
+    const ctx = contextOf(block);
+    const effective: ServerContext | undefined =
+      block.name === "http"
+        ? "http"
+        : block.name === "stream"
+          ? "stream"
+          : ctx === "http" || ctx === "stream"
+            ? ctx
+            : undefined;
+    if (!effective) continue;
+
+    for (const include of childDirectives(block, "include")) {
+      const pattern = include.args[0];
+      if (!pattern) continue;
+      const baseDir = include.loc.file ? dirname(include.loc.file) : "/etc/nginx";
+      for (const filePath of files) {
+        if (matchesIncludeGlob(pattern, filePath, baseDir)) {
+          resolvedIncludes.add(include.id);
+          if (!fileContexts.has(filePath)) fileContexts.set(filePath, effective);
+        }
+      }
+    }
+  }
+
+  return { fileContexts, resolvedIncludes };
+}
+
+function dirname(filePath: string) {
+  const slash = filePath.lastIndexOf("/");
+  return slash > 0 ? filePath.slice(0, slash) : "/";
+}
+
+function matchesIncludeGlob(pattern: string, filePath: string, baseDir: string) {
+  const normalizedPattern = pattern.startsWith("/") ? pattern : `${baseDir.replace(/\/$/, "")}/${pattern}`;
+  const regexSource = normalizedPattern
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*\*/g, "__DOUBLE_STAR__")
+    .replace(/\*/g, "[^/]*")
+    .replace(/\?/g, "[^/]")
+    .replace(/__DOUBLE_STAR__/g, ".*");
+  if (new RegExp(`^${regexSource}$`).test(filePath)) return true;
+  if (!pattern.startsWith("/")) {
+    const suffixSource = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, "__DOUBLE_STAR__")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\?/g, "[^/]")
+      .replace(/__DOUBLE_STAR__/g, ".*");
+    return new RegExp(`(?:^|/)${suffixSource}$`).test(filePath);
+  }
+  return false;
 }
 
 function* iterBlocks(root: NginxBlock): Generator<NginxBlock, void, void> {
@@ -254,7 +368,7 @@ function buildLocation(directive: NginxBlock, server: ServerModel, parent: Locat
   const [first = "", second] = directive.args;
   const modifier = (["=", "^~", "~", "~*"].includes(first) ? first : "") as LocationModifier;
   const pattern = modifier ? (second ?? "") : first;
-  const named = pattern.startsWith("@");
+  const named = modifier === "" && pattern.startsWith("@");
   const kind: LocationModel["kind"] = named
     ? "named"
     : modifier === "="
@@ -306,7 +420,7 @@ export function parseListen(directive: NginxDirective, context: ServerContext): 
   } else if (target.startsWith("[")) {
     const bracketed = target.match(/^\[([^\]]+)\](?::(\d+))?$/);
     if (bracketed) {
-      address = normalizeAddress(bracketed[1]);
+      address = normalizeAddress(bracketed[1], true);
       port = bracketed[2] ? Number(bracketed[2]) : undefined;
     } else {
       address = target;
@@ -316,14 +430,14 @@ export function parseListen(directive: NginxDirective, context: ServerContext): 
   } else {
     const withPort = target.match(/^(.*):(\d+)$/);
     if (withPort) {
-      address = normalizeAddress(withPort[1]);
+      address = normalizeAddress(withPort[1], false);
       port = Number(withPort[2]);
     } else if (target) {
-      address = normalizeAddress(target);
+      address = normalizeAddress(target, false);
     }
   }
 
-  if (port === undefined && context === "http") {
+  if (port === undefined && context === "http" && !target.startsWith("unix:")) {
     port = 80;
     implicitPort = true;
   }
@@ -346,9 +460,12 @@ export function parseListen(directive: NginxDirective, context: ServerContext): 
   };
 }
 
-function normalizeAddress(address: string) {
+function normalizeAddress(address: string, ipv6 = false) {
   const lower = address.toLowerCase();
-  return lower === "" || lower === "*" || lower === "0.0.0.0" || lower === "::" ? "*" : lower;
+  if (ipv6 || lower.includes(":")) {
+    return lower === "::" || lower === "" ? "[::]" : `[${lower.replace(/^\[|\]$/g, "")}]`;
+  }
+  return lower === "" || lower === "*" || lower === "0.0.0.0" ? "*" : lower;
 }
 
 export function parseServerNames(directive: NginxDirective): ServerNameModel[] {
@@ -359,16 +476,18 @@ export function parseServerNames(directive: NginxDirective): ServerNameModel[] {
       const regex = compileRegex(pattern, /[A-Z]/.test(pattern));
       return { directive, name, kind: "regex", regex, invalid: pattern.length === 0 };
     }
-    if (name === "_" || name === "--" || name === "$hostname") {
+    if (name === "_" || name === "--") {
       return { directive, name, kind: "catch-all" };
     }
     const asterisks = name.split("*").length - 1;
     // `.example.com` is nginx's special form that matches the domain and its subdomains.
     if (asterisks === 0)
       return { directive, name, kind: name.startsWith(".") && name.length > 1 ? "wildcard-head" : "exact" };
-    const head = name.length > 1 && (name.startsWith("*.") || name.startsWith("."));
+    const head = name.length > 2 && name.startsWith("*.");
     const tail = name.length > 2 && name.endsWith(".*");
-    if (asterisks > 1 || !(head || tail)) return { directive, name, kind: "exact", invalid: true };
+    // `.example.*` mixes leading dot and trailing wildcard — invalid in nginx.
+    if (asterisks > 1 || (name.startsWith(".") && tail) || !(head || tail))
+      return { directive, name, kind: "exact", invalid: true };
     return { directive, name, kind: head ? "wildcard-head" : "wildcard-tail" };
   });
 }
@@ -439,10 +558,11 @@ export function parseUpstreamServer(directive: NginxDirective): UpstreamServerMo
   };
 }
 
-function buildMap(directive: NginxBlock): MapModel {
+function buildMap(directive: NginxBlock, context: ServerContext): MapModel {
   const map: MapModel = {
     id: directive.id,
     directive,
+    context,
     source: directive.args[0] ?? "",
     target: directive.args[1] ?? "",
     hostnames: false,
@@ -459,6 +579,11 @@ function buildMap(directive: NginxBlock): MapModel {
     const value = child.args.join(" ");
     if (child.name === "default") {
       map.defaultValue = value;
+      continue;
+    }
+    // Escaped literal keys like `\~foo` or `\default` match literally rather than as regex/keywords.
+    if (child.name.startsWith("\\")) {
+      map.entries.push({ match: child.name.slice(1), value });
       continue;
     }
     const regex = /^~\*?(.*)$/.exec(child.name);

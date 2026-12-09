@@ -1,5 +1,5 @@
 import type { Message } from "../../i18n/types";
-import type { NginxBlock, NginxDirective, NginxNode, SourceLocation } from "../ast";
+import { childDirectives, type NginxBlock, type NginxDirective, type NginxNode, type SourceLocation } from "../ast";
 import { directiveRouteNodeId, edgeId } from "../ids";
 import { compileRegex } from "../regex";
 import { cloneWorld, degrade, type Fork, type World } from "./world";
@@ -47,8 +47,8 @@ export function runRewrite(world: World, directives: NginxNode[], scope: "server
         degrade(world, "low");
 
         if (world.forksLeft > 0) {
+          world.forksLeft -= 1;
           const fork = cloneWorld(world);
-          fork.forksLeft -= 1;
           fork.path = [...world.path, 1];
           fork.assumptions.push({ key: "trace.if.assumedTrue", params: { condition: text } });
           if (scope === "location") fork.activeIfs.push(node);
@@ -107,7 +107,7 @@ export function runRewrite(world: World, directives: NginxNode[], scope: "server
 export function conditionArgs(block: NginxBlock) {
   const args = [...block.args];
   if (args.length > 0 && args[0].startsWith("(")) args[0] = args[0].slice(1);
-  if (args.length > 1 && args[args.length - 1].endsWith(")"))
+  if (args.length > 0 && args[args.length - 1].endsWith(")"))
     args[args.length - 1] = args[args.length - 1].slice(0, -1);
   return args.filter((arg) => arg !== "");
 }
@@ -155,8 +155,7 @@ function applyRewrite(world: World, node: NginxDirective, run: RewriteRun): Rewr
   const request = world.scope.request;
   const match = compiled.regex.exec(request.uri);
   if (!match) {
-    // nginx clears the captures when a rewrite does not match.
-    setCaptures(world, [], {});
+    // In nginx, a non-matching rewrite preserves previous captures.
     run.details.push({ key: "trace.rewrite.notMatched", params: { pattern } });
     return "continue";
   }
@@ -178,6 +177,7 @@ function applyRewrite(world: World, node: NginxDirective, run: RewriteRun): Rewr
   if (external) {
     let location = value.text;
     if (!dropArgs && request.args) location += `${location.includes("?") ? "&" : "?"}${request.args}`;
+    if (location.startsWith("/")) location = resolveRedirectLocation(world, location);
     const status = flag === "permanent" ? 301 : 302;
     run.details.push({ key: "trace.rewrite.redirect", params: { pattern, location, status } });
     world.outcome = { kind: "redirect", status, location };
@@ -257,13 +257,15 @@ function applyReturn(world: World, node: NginxDirective, run: RewriteRun): Rewri
     return "terminal";
   }
 
-  if (status >= 300 && status < 400) {
+  const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+  if (REDIRECT_STATUSES.has(status)) {
+    const location = value.text.startsWith("/") ? resolveRedirectLocation(world, value.text) : value.text;
     run.details.push(
-      value.text
-        ? { key: "trace.return.redirect", params: { status, location: value.text } }
+      location
+        ? { key: "trace.return.redirect", params: { status, location } }
         : { key: "trace.return.status", params: { status } }
     );
-    world.outcome = { kind: "redirect", status, location: value.text };
+    world.outcome = { kind: "redirect", status, location };
     return "terminal";
   }
 
@@ -286,4 +288,36 @@ function applyReturn(world: World, node: NginxDirective, run: RewriteRun): Rewri
     ...(text ? { body: value.text } : {})
   };
   return "terminal";
+}
+
+/** Resolves relative redirect targets respecting `absolute_redirect`, `port_in_redirect`, and `server_name_in_redirect`. */
+export function resolveRedirectLocation(world: World, targetWithQuery: string): string {
+  const scopes: NginxBlock[] = [];
+  if (world.activeIfs.length > 0) scopes.push(world.activeIfs[world.activeIfs.length - 1]);
+  let current: NginxBlock | undefined = world.location?.directive;
+  while (current) {
+    scopes.push(current);
+    if (current.name === "server") break;
+    current = current.parent;
+  }
+  if (!scopes.some((s) => s.name === "server")) scopes.push(world.server.directive);
+  if (world.model.http) scopes.push(world.model.http);
+
+  const setting = (name: string) => {
+    for (const scope of scopes) {
+      const found = childDirectives(scope, name)[0];
+      if (found) return found.args[0];
+    }
+    return undefined;
+  };
+
+  if (setting("absolute_redirect") === "off") return targetWithQuery;
+  const serverNameInRedirect = setting("server_name_in_redirect") === "on";
+  const portInRedirect = setting("port_in_redirect") !== "off";
+  const host = serverNameInRedirect
+    ? world.server.names[0]?.name || world.scope.request.host || ""
+    : world.scope.request.host || world.server.names[0]?.name || "";
+  const defaultPort = world.scope.request.scheme === "https" ? 443 : 80;
+  const port = portInRedirect && world.scope.request.port !== defaultPort ? `:${world.scope.request.port}` : "";
+  return `${world.scope.request.scheme}://${host}${port}${targetWithQuery}`;
 }

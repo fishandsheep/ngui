@@ -15,6 +15,7 @@ export const engineEn = {
   "parse.unclosedBlock": "Block `{directive}` is never closed with `}`.",
   "parse.unclosedQuote": "Unclosed {quote} quote.",
   "parse.nestingTooDeep": "Blocks are nested deeper than {limit} levels; parsing stopped here.",
+  "parse.sourceTruncated": "Configuration exceeds the parser size limit; remaining lines were not analyzed.",
 
   // --- nginx's own output --------------------------------------------------------------
   "nginx.reported": "nginx reported `[{level}] {message}`",
@@ -45,7 +46,7 @@ export const engineEn = {
   "server.regexNotEvaluable": "Regex server name `{name}` uses PCRE syntax the analysis cannot evaluate.",
   "server.regexRisky":
     "Regex server name `{name}` has nested unbounded quantifiers and may backtrack catastrophically.",
-  "server.regexUnanchored": "Regex server name `{name}` is not anchored with `^`.",
+  "server.regexUnanchored": "Regex server name `{name}` is not anchored with `^` and `$`.",
   "server.duplicateServerName": "`{name}` is defined again on the same listen socket; nginx ignores this one.",
   "server.duplicateServerName.suggestion": "Keep one server per name and listen socket.",
   "server.listen443WithoutSsl": "`listen {value}` uses port 443 without `ssl`.",
@@ -101,6 +102,14 @@ export const engineEn = {
   "location.addHeaderOverrides":
     "`add_header` in location `{path}` replaces all inherited headers, dropping {headers}.",
   "location.addHeaderOverrides.suggestion": "Repeat the security headers inside this location.",
+  "location.proxySetHeaderOverrides":
+    "`proxy_set_header` in location `{path}` replaces all inherited proxy headers, dropping {headers}.",
+  "location.proxySetHeaderOverrides.suggestion":
+    "Repeat the inherited `proxy_set_header` directives inside this location.",
+  "location.ifIsEvil":
+    "`{directive}` inside a location-level `if` block has surprising nginx semantics (`if` is evil).",
+  "location.ifIsEvil.suggestion":
+    "Use `if` inside `location` only with `return` or `rewrite ... last`, or move the logic to `map` / `try_files`.",
 
   // --- Pass directives and upstreams ----------------------------------------------------
   "pass.noUpstreamBlock":
@@ -110,6 +119,9 @@ export const engineEn = {
   "pass.uriInRegexLocation":
     "`proxy_pass {target}` has a URI part inside regex location `{path}`; nginx refuses to start.",
   "pass.uriInRegexLocation.suggestion": "Remove the URI part, or use variables such as `http://$upstream$uri`.",
+  "pass.uriInRestrictedContext": "`proxy_pass {target}` has a URI part inside `{context}`; nginx refuses to start.",
+  "pass.uriInRestrictedContext.suggestion":
+    "Remove the URI part from `proxy_pass` inside named locations, `if`, and `limit_except`.",
   "pass.variableWithoutResolver":
     "`{directive}` uses `{variable}` and no `resolver` is configured; nginx answers 500 unless the value names an upstream group.",
   "pass.variableWithoutResolver.suggestion":
@@ -127,6 +139,36 @@ export const engineEn = {
   "upstream.backupOnly.suggestion": "Add a primary server, or remove the `backup` flags.",
   "upstream.unused": "Upstream `{name}` is not referenced by any pass directive.",
   "upstream.unused.suggestion": "Remove it, or reference it from a `*_pass` directive.",
+  "upstream.ipHashWithBackup":
+    "Upstream `{name}` uses `ip_hash` together with a `backup` server; nginx refuses to start.",
+  "upstream.ipHashWithBackup.suggestion": "Remove `backup` or switch from `ip_hash` to `hash $remote_addr consistent`.",
+  "upstream.keepaliveMissingHttp11":
+    'Upstream `{name}` enables `keepalive`, but `{location}` does not set `proxy_http_version 1.1` and `proxy_set_header Connection ""`.',
+  "upstream.keepaliveMissingHttp11.suggestion":
+    'Add `proxy_http_version 1.1;` and `proxy_set_header Connection "";` so upstream keepalive connections are reused.',
+
+  // --- Security checks (Gixy-class) -----------------------------------------------------
+  "security.crlfInjection":
+    "`{directive}` interpolates decoded variable `{variable}`, which may allow HTTP header/CRLF injection.",
+  "security.crlfInjection.suggestion":
+    "Use `$request_uri` instead of `$uri`, or validate/sanitize user-controlled variables before inserting them into headers or redirects.",
+  "security.ssrfProxyPass":
+    "`{directive}` uses client-controlled variable `{variable}` in its target host, risking SSRF.",
+  "security.ssrfProxyPass.suggestion":
+    "Restrict targets through an explicit `map` allowlist of internal upstreams instead of interpolating raw client input.",
+  "security.hostSpoofing": "`proxy_set_header Host $http_host` forwards the raw client `Host` header verbatim.",
+  "security.hostSpoofing.suggestion":
+    "Prefer `$host` (normalized by nginx) unless preserving a non-standard client port is required.",
+  "security.allowWithoutDeny":
+    "`allow` rule has no matching `deny all`; clients outside the allowlist are still permitted.",
+  "security.allowWithoutDeny.suggestion": "Add `deny all;` after your `allow` rules to reject unlisted addresses.",
+  "security.addHeaderMissingAlways":
+    "Security header `{header}` via `add_header` omits `always`, so nginx drops it on 4xx/5xx responses.",
+  "security.addHeaderMissingAlways.suggestion": "Append `always` to `add_header {header} ... always;`.",
+  "security.mergeSlashesOff":
+    "`merge_slashes off` disables slash normalization; `//admin` can bypass prefix locations such as `location /admin`.",
+  "security.mergeSlashesOff.suggestion":
+    "Keep `merge_slashes on` (the default) unless an upstream explicitly requires raw repeated slashes.",
 
   // --- TLS and secrets ------------------------------------------------------------------
   "tls.insecureProtocols": "`ssl_protocols` enables {protocols}.",
@@ -214,6 +256,7 @@ export const engineEn = {
 
   // --- Trace: content -------------------------------------------------------------------
   "trace.content.limitExcept": "`limit_except {methods}` does not allow {method}; nginx answers 403.",
+  "trace.content.accessDenied": "`deny all` rejects the request; nginx answers 403.",
   "trace.content.proxy": "`{directive}` sends the request to `{target}`",
   "trace.content.proxyUnix": "`{directive}` sends the request to the Unix socket `{target}`",
   "trace.content.tryFiles": "`try_files` probes, in order: {candidates}",
@@ -276,6 +319,8 @@ export const engineEn = {
   "trace.tryFiles.assumeMissing": "Assuming none of the probed paths exist.",
   "trace.tryFiles.assumeExists": "Assuming a probed path exists.",
   "trace.limit.gaveUp": "The request could not be resolved within the analysis limits.",
+  "trace.limit.timeout":
+    "Tracing timed out (possible catastrophic regex backtracking); the worker was stopped to keep the UI responsive.",
   "trace.limit.incomplete": "The configuration has parse errors; parts of it are missing from the analysis.",
 
   // --- Trace: summaries -----------------------------------------------------------------
