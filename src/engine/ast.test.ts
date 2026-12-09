@@ -122,7 +122,6 @@ describe("PCRE to JavaScript translation", () => {
     ["^/api/(v\\d+)/", "/api/v2/users", true],
     ["[[:alpha:]]+", "/abc", true],
     ["^\\d{4}-\\d{2}$", "2024-01", true],
-    ["^/a++b$", "/aaab", true],
     ["(?<sub>[a-z]+)\\.example\\.com", "www.example.com", true],
     ["^/x\\Ay$", "x", false],
     ["\\A/index\\z", "/index", true]
@@ -134,12 +133,17 @@ describe("PCRE to JavaScript translation", () => {
     expect(compiled.regex?.test(input)).toBe(expected);
   });
 
-  it("translates POSIX classes, possessive quantifiers and escapes", () => {
+  it("translates POSIX classes and escapes while refusing unsound possessive/atomic forms", () => {
     expect(translatePcre("[[:digit:]]+").source).toBe("[0-9]+");
     expect(translatePcre("^\\h\\v$").translated).toBe(true);
-    expect(translatePcre("a{2}+").source).toBe("a{2}");
-    expect(translatePcre("(?>ab)+c").source).toBe("(?:ab)+c");
+    expect(translatePcre("\\v").source).toBe("[\\n\\x0B\\x0C\\r\\x85]");
     expect(translatePcre("\\Q/a.b\\E").source).toBe("/a\\.b");
+    expect(compileRegex("a{2}+").unsupported).toBe(true);
+    expect(compileRegex("^/a++b$").unsupported).toBe(true);
+    expect(compileRegex("(?>ab)+c").unsupported).toBe(true);
+    expect(compileRegex("(?i:foo)bar").unsupported).toBe(true);
+    expect(compileRegex("(?i:foobar)").regex?.test("FOOBAR")).toBe(true);
+    expect(compileRegex("[\\p{L}]+").regex?.test("hello")).toBe(true);
   });
 
   it("reports syntax it cannot reproduce instead of guessing", () => {

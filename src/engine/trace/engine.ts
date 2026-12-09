@@ -1,11 +1,11 @@
 import type { Message } from "../../i18n/types";
 import { childDirectives } from "../ast";
 import { edgeId, entryNodeId, locationNodeId, serverNodeId } from "../ids";
-import type { ConfigModel, ListenModel, LocationModel, ServerModel } from "../model";
-import type { Confidence, RouteOutcome, RouteRequest, RouteStep, RouteTrace } from "../types";
-import { applyErrorPage, configChain, resolveContent } from "./content";
+import type { ConfigModel, LocationModel, ServerModel } from "../model";
+import type { RouteOutcome, RouteRequest, RouteStep, RouteTrace } from "../types";
+import { applyErrorPage, resolveContent } from "./content";
 import { normalizeUri } from "./normalize";
-import { runRewrite, type RewriteRun } from "./rewrite";
+import { resolveRedirectLocation, runRewrite, type RewriteRun } from "./rewrite";
 import { findLocation, selectServer, type ServerMatch } from "./select";
 import { addStep, degrade, type Fork, type World } from "./world";
 import type { VariableScope } from "./variables";
@@ -23,6 +23,8 @@ import type { VariableScope } from "./variables";
 
 /** nginx lets the URI change nine times; the tenth change fails with 500. */
 const MAX_URI_CHANGES = 9;
+/** Cap total forked worlds to prevent combinatorial explosion on configs with many unknown `if`s. */
+const MAX_WORLDS = 16;
 
 interface Resume {
   in: "server" | "location";
@@ -54,6 +56,7 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
     scheme: request.scheme,
     host: request.host,
     port: request.port,
+    method: request.method,
     rawPath: request.path,
     uri: normalized.uri,
     args: normalized.args,
@@ -66,21 +69,27 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
     ]);
   }
 
-  const listeners = model.httpServers.filter((server) => server.listens.some((listen) => listen.port === request.port));
+  // In nginx, an HTTP server block with no `listen` directive implicitly listens on port 80.
+  const listeners = model.httpServers.filter((server) =>
+    server.listens.length > 0 ? server.listens.some((listen) => listen.port === request.port) : request.port === 80
+  );
   if (listeners.length === 0) {
     const stream = model.streamServers.some((server) => server.listens.some((listen) => listen.port === request.port));
     const ports = [
       ...new Set(
         model.httpServers.flatMap((server) =>
-          server.listens.map((listen) => listen.port).filter((port): port is number => port !== undefined)
+          server.listens.length > 0
+            ? server.listens.map((listen) => listen.port).filter((port): port is number => port !== undefined)
+            : [80]
         )
       )
     ].sort((a, b) => a - b);
-    const reason: Message = !model.http
-      ? { key: "trace.noServer.noHttp" }
-      : stream
-        ? { key: "trace.noServer.streamPort", params: { port: request.port } }
-        : { key: "trace.noServer.title", params: { port: request.port, ports: ports.join(", ") } };
+    const reason: Message =
+      !model.http && model.httpServers.length === 0
+        ? { key: "trace.noServer.noHttp" }
+        : stream
+          ? { key: "trace.noServer.streamPort", params: { port: request.port } }
+          : { key: "trace.noServer.title", params: { port: request.port, ports: ports.join(", ") } };
     return simpleTrace("no-server", { kind: "not-found", reason }, info, [
       requestStep,
       {
@@ -97,8 +106,24 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
   }
 
   const selection = selectServer(listeners, request.host, request.port);
-  const listen = selection.server.listens.find((item) => item.port === request.port) as ListenModel;
-  void listen;
+  // Respect server-level `merge_slashes` on the selected server or socket default server.
+  const defaultServer =
+    listeners.find((s) => s.listens.some((l) => l.port === request.port && l.defaultServer)) ?? listeners[0];
+  const serverMergeDirective =
+    childDirectives(defaultServer.directive, "merge_slashes")[0] ??
+    childDirectives(selection.server.directive, "merge_slashes")[0];
+  const effectiveMergeSlashes = serverMergeDirective ? serverMergeDirective.args[0] !== "off" : model.mergeSlashes;
+  const effectiveNormalized =
+    effectiveMergeSlashes === model.mergeSlashes
+      ? normalized
+      : normalizeUri(request.path, request.query, effectiveMergeSlashes);
+  if (effectiveNormalized !== normalized) {
+    info.uri = effectiveNormalized.uri;
+    info.args = effectiveNormalized.args;
+    info.normalized = effectiveNormalized.changed;
+    requestStep.details = effectiveNormalized.notes;
+  }
+
   const serverStep = buildServerStep(selection, request, listeners);
 
   const socketSsl = listeners.some((server) => server.listens.some((item) => item.port === request.port && item.ssl));
@@ -122,13 +147,20 @@ export function traceRequest(model: ConfigModel, request: RouteRequest): RouteTr
 
   attachServerHighlight(serverStep, selection.server, request.port);
 
-  const initial = createWorld(model, request, normalized.uri, normalized.args, selection, requestStep);
+  const initial = createWorld(
+    model,
+    request,
+    effectiveNormalized.uri,
+    effectiveNormalized.args,
+    selection,
+    requestStep
+  );
   if (model.incomplete) initial.limitations.push({ key: "trace.limit.incomplete" });
   const queue: Fork[] = [];
   const worlds: World[] = [initial];
   runWorld(initial, queue);
 
-  while (queue.length > 0) {
+  while (queue.length > 0 && worlds.length < MAX_WORLDS) {
     const fork = queue.shift() as Fork;
     const rewrite = fork.rewrite;
     runWorld(
@@ -205,7 +237,8 @@ function describeRequest(request: RouteRequest) {
 }
 
 function describeInfo(info: RouteTrace["request"]) {
-  return `${info.scheme}://${info.host || "*"}${info.port !== 80 && info.port !== 443 ? `:${info.port}` : ""}${info.rawPath}`;
+  const defaultPort = info.scheme === "https" ? 443 : 80;
+  return `${info.scheme}://${info.host || "*"}${info.port !== defaultPort ? `:${info.port}` : ""}${info.rawPath}`;
 }
 
 function comparePaths(left: number[], right: number[]) {
@@ -219,7 +252,10 @@ function comparePaths(left: number[], right: number[]) {
 }
 
 function attachServerHighlight(step: RouteStep, server: ServerModel, port: number) {
-  const entries = server.listens.filter((listen) => listen.port === port).map(entryNodeId);
+  const entries =
+    server.listens.length > 0
+      ? server.listens.filter((listen) => listen.port === port).map(entryNodeId)
+      : [`${server.context}-entry-default-${server.id}`];
   step.nodeIds = [...entries, serverNodeId(server)];
   step.edgeIds = entries.map((entry) => edgeId(entry, serverNodeId(server), "serves"));
 }
@@ -287,7 +323,7 @@ function createWorld(
     captures: selection.captures,
     namedCaptures: selection.namedCaptures,
     variables: new Map(),
-    maps: model.maps
+    maps: model.maps.filter((m) => m.context === "http")
   };
   return {
     model,
@@ -308,6 +344,7 @@ function createWorld(
     visited: new Map(),
     visitedOrder: [],
     assumedFilesystem: false,
+    filesystemAssumption: request.assumptions?.filesystem ?? "auto",
     collapsing: false,
     inErrorPage: false,
     hasCustomBody: false,
@@ -324,10 +361,12 @@ function runWorld(world: World, queue: Fork[], resume?: Resume) {
       continue;
     }
 
-    if (pending !== "named" && (!resume || resume.in === "server")) {
+    if (pending !== "named" && pending !== "location-search" && (!resume || resume.in === "server")) {
       const run = resume?.run() ?? runRewrite(world, world.server.directive.children, "server");
       resume = undefined;
       recordRewrite(world, run, queue, "server");
+      // Server-level rewrites already feed the updated URI into location selection; do not re-trigger an extra redirect after location entry.
+      world.uriChanged = false;
       const afterRewrite = settle(world);
       if (afterRewrite === "stop") break;
       if (afterRewrite === "restart") continue;
@@ -348,7 +387,13 @@ function runWorld(world: World, queue: Fork[], resume?: Resume) {
       if (afterRewrite === "stop") break;
       if (afterRewrite === "restart") continue;
       if (run.stop === "restart" || (run.stop === "done" && world.uriChanged)) {
-        world.pending = { kind: "redirect", uri: world.scope.request.uri, args: world.scope.request.args };
+        // Location `rewrite ... last` (or flag-less rewrite) jumps to find_config (location search), not server_rewrite.
+        world.pending = {
+          kind: "redirect",
+          uri: world.scope.request.uri,
+          args: world.scope.request.args,
+          skipServerRewrite: true
+        };
         continue;
       }
     }
@@ -374,7 +419,7 @@ function settle(world: World): "stop" | "restart" | null {
 }
 
 /** Applies an internal redirect or named-location jump. Returns the kind applied, if any. */
-function applyPending(world: World): "named" | "redirect" | undefined {
+function applyPending(world: World): "named" | "redirect" | "location-search" | undefined {
   const pending = world.pending;
   if (!pending) return undefined;
   world.pending = undefined;
@@ -435,7 +480,7 @@ function applyPending(world: World): "named" | "redirect" | undefined {
   world.validLocation = true;
   world.location = undefined;
   world.activeIfs = [];
-  return "redirect";
+  return pending.skipServerRewrite ? "location-search" : "redirect";
 }
 
 function enterLocation(world: World) {
@@ -444,7 +489,8 @@ function enterLocation(world: World) {
 
   if (search.autoRedirect) {
     const chain = locationChain(search.autoRedirect);
-    const target = absoluteLocation(world, search.autoRedirect.pattern);
+    const args = world.scope.request.args ? `?${world.scope.request.args}` : "";
+    const target = resolveRedirectLocation(world, `${search.autoRedirect.pattern}${args}`);
     addStep(world, {
       phase: "location",
       title: { key: "trace.location.autoRedirect", params: { pattern: search.autoRedirect.pattern, location: target } },
@@ -468,6 +514,10 @@ function enterLocation(world: World) {
       world.limitations.push({ key: "trace.limit.regex", params: { pattern } });
     }
   }
+
+  // Populate regex captures when a regex location matched.
+  if (search.captures) world.scope.captures = search.captures;
+  if (search.namedCaptures) world.scope.namedCaptures = search.namedCaptures;
 
   world.location = location;
   world.lastLocation = location ?? world.lastLocation;
@@ -500,16 +550,6 @@ function enterLocation(world: World) {
       reason: { key: "trace.location.internal", params: { pattern: location.pattern } }
     };
   }
-}
-
-function absoluteLocation(world: World, path: string) {
-  const args = world.scope.request.args ? `?${world.scope.request.args}` : "";
-  const absolute =
-    configChain(world).flatMap((scope) => childDirectives(scope, "absolute_redirect"))[0]?.args[0] !== "off";
-  if (!absolute) return `${path}${args}`;
-  const host = world.scope.request.host || world.server.names[0]?.name || "";
-  const port = world.scope.request.port;
-  return `${world.scope.request.scheme}://${host}${port !== 80 && port !== 443 ? `:${port}` : ""}${path}${args}`;
 }
 
 function locationChain(location: LocationModel) {
@@ -562,7 +602,7 @@ function toTrace(
   const trace: RouteTrace = {
     status: "routed",
     outcome: world.conditional ? { ...outcome, conditional: world.conditional } : outcome,
-    confidence: world.confidence as Confidence,
+    confidence: world.confidence,
     summary: summarize({ ...world, outcome }, request),
     request: info,
     steps,

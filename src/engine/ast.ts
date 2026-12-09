@@ -316,6 +316,8 @@ function tokenize(source: string) {
   let file: string | undefined;
   let fileStartLine = 0;
   let atLineStart = true;
+  const lastSingleQuote = source.lastIndexOf("'", limit - 1);
+  const lastDoubleQuote = source.lastIndexOf('"', limit - 1);
 
   const loc = (startLine = line, startColumn = column): SourceLocation => ({
     line: startLine,
@@ -334,8 +336,10 @@ function tokenize(source: string) {
   };
 
   const hasClosingQuote = (from: number, quoteChar: string): boolean => {
+    const lastPos = quoteChar === "'" ? lastSingleQuote : lastDoubleQuote;
+    if (from > lastPos) return false;
     let cursor = from;
-    while (cursor < limit) {
+    while (cursor <= lastPos) {
       const ch = source[cursor];
       if (ch === "\\" && cursor + 1 < limit) {
         cursor += 2;
@@ -347,9 +351,54 @@ function tokenize(source: string) {
     return false;
   };
 
+  const skipLuaBlockBody = () => {
+    // Advance past Lua code until matching `}`, ignoring Lua `--` comments and string literals
+    // so Lua `#table` length operators are never treated as nginx `#` comments.
+    let depth = 1;
+    while (index < limit && depth > 0) {
+      const ch = source[index];
+      if (ch === "-" && source[index + 1] === "-") {
+        while (index < limit && source[index] !== "\n") advance(source[index]);
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        const q = ch;
+        advance(ch);
+        while (index < limit) {
+          const cur = source[index];
+          if (cur === "\\" && index + 1 < limit) {
+            advance(cur);
+            advance(source[index]);
+            continue;
+          }
+          advance(cur);
+          if (cur === q || cur === "\n") break;
+        }
+        continue;
+      }
+      if (ch === "{") {
+        depth += 1;
+        advance(ch);
+        continue;
+      }
+      if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          tokens.push({ type: "braceClose", value: "}", loc: loc(), start: index, end: index + 1 });
+          advance(ch);
+          return;
+        }
+        advance(ch);
+        continue;
+      }
+      advance(ch);
+    }
+  };
+
   while (index < limit) {
     if (tokens.length >= MAX_TOKENS) {
       truncated = true;
+      errors.push({ code: "parse.sourceTruncated", loc: loc() });
       break;
     }
     const char = source[index];
@@ -403,6 +452,7 @@ function tokenize(source: string) {
     atLineStart = false;
 
     if (char === "{" || char === "}" || char === ";") {
+      const prev = tokens[tokens.length - 1];
       tokens.push({
         type: char === "{" ? "braceOpen" : char === "}" ? "braceClose" : "semicolon",
         value: char,
@@ -411,6 +461,9 @@ function tokenize(source: string) {
         end: index + 1
       });
       advance(char);
+      if (char === "{" && prev?.type === "word" && OPAQUE_LUA_BLOCK.test(prev.value)) {
+        skipLuaBlockBody();
+      }
       continue;
     }
 
@@ -451,12 +504,35 @@ function tokenize(source: string) {
         continue;
       }
 
-      if (current === "'" || current === '"') {
-        // nginx allows empty quoted strings, for example `''` as a map key.
+      if ((current === "'" || current === '"') && value === "" && !quoted) {
+        // nginx only enters quote mode at the start of a token; empty quoted strings like `''` are valid.
         quoted = true;
         quote = current;
         advance(current);
         quoteCanSpanLines = hasClosingQuote(index, quote);
+        continue;
+      }
+
+      if (current === "\\" && index + 1 < limit) {
+        const next = source[index + 1];
+        if (next === ";" || next === "{" || next === "}" || next === " " || next === "\t") {
+          value += next;
+          advance(current);
+          advance(next);
+          continue;
+        }
+      }
+
+      // Keep unquoted `${var}` braced variables inside the current word rather than splitting on `{`/`}`.
+      if (current === "{" && value.endsWith("$")) {
+        value += current;
+        advance(current);
+        while (index < limit) {
+          const inner = source[index];
+          value += inner;
+          advance(inner);
+          if (inner === "}") break;
+        }
         continue;
       }
 
@@ -473,6 +549,10 @@ function tokenize(source: string) {
 
     if (value || quoted)
       tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
+  }
+
+  if (source.length > MAX_SOURCE_LENGTH && !errors.some((error) => error.code === "parse.sourceTruncated")) {
+    errors.push({ code: "parse.sourceTruncated", loc: loc() });
   }
 
   return { tokens, errors, diagnostics, files, truncated };

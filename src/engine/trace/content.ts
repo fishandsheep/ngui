@@ -3,7 +3,7 @@ import { childDirectives, type NginxBlock, type NginxDirective } from "../ast";
 import { PASS_DIRECTIVES } from "../directives";
 import { directiveRouteNodeId, edgeId, targetNodeId, upstreamNodeId, variableNodeId } from "../ids";
 import { inheritedDirective, inheritedDirectives, type UpstreamModel } from "../model";
-import type { BackendExpectation, ProxyExpectation, RouteOutcome } from "../types";
+import type { BackendExpectation, OutcomeKind, ProxyExpectation, RouteOutcome } from "../types";
 import { addStep, cloneWorld, degrade, type Fork, type World } from "./world";
 import { containsVariables, evaluate, literal } from "./variables";
 
@@ -26,23 +26,49 @@ const DYNAMIC_HANDLERS = new Set([
   "xslt_stylesheet"
 ]);
 
+const PASS_PROTOCOLS: Record<string, string> = {
+  proxy_pass: "http",
+  fastcgi_pass: "fastcgi",
+  grpc_pass: "grpc",
+  uwsgi_pass: "uwsgi",
+  scgi_pass: "scgi",
+  memcached_pass: "memcached"
+};
+
 export function resolveContent(world: World, queue: Fork[]) {
   const chain = configChain(world);
-  const block = chain[0];
 
-  const limitExcept = findInChain<NginxBlock>(world, chain.slice(0, -1), "limit_except", true);
-  const limited =
-    limitExcept && !limitExcept.args.map((arg) => arg.toUpperCase()).includes(world.scope.request.method)
-      ? limitExcept
-      : undefined;
-  if (limited && !accessAllowed(world, limited)) {
+  // 1. Access phase: `limit_except` and standalone `allow`/`deny`.
+  const limitExcept = findInChain<NginxBlock>(chain.slice(0, -1), "limit_except", true);
+  if (limitExcept) {
+    const allowedMethods = new Set(limitExcept.args.map((arg) => arg.toUpperCase()));
+    // In nginx, allowing GET in `limit_except` automatically allows HEAD as well.
+    if (allowedMethods.has("GET")) allowedMethods.add("HEAD");
+    if (!allowedMethods.has(world.scope.request.method) && !accessAllowed(world, limitExcept)) {
+      addStep(world, {
+        phase: "limit",
+        title: {
+          key: "trace.content.limitExcept",
+          params: { methods: limitExcept.args.join(" "), method: world.scope.request.method }
+        },
+        sources: [limitExcept.loc],
+        nodeIds: world.location ? [world.location.nodeId] : [],
+        status: "terminal"
+      });
+      world.outcome = { kind: "forbidden", status: 403 };
+      return;
+    }
+  }
+
+  const accessScope = chain.find((scope) =>
+    scope.children.some((child) => !("children" in child) && (child.name === "allow" || child.name === "deny"))
+  );
+  if (accessScope && !accessAllowed(world, accessScope)) {
+    const denyRule = childDirectives(accessScope, "deny")[0];
     addStep(world, {
       phase: "limit",
-      title: {
-        key: "trace.content.limitExcept",
-        params: { methods: limited.args.join(" "), method: world.scope.request.method }
-      },
-      sources: [limited.loc],
+      title: { key: "trace.content.accessDenied" },
+      sources: denyRule ? [denyRule.loc] : [],
       nodeIds: world.location ? [world.location.nodeId] : [],
       status: "terminal"
     });
@@ -50,15 +76,24 @@ export function resolveContent(world: World, queue: Fork[]) {
     return;
   }
 
-  const pass = PASS_DIRECTIVES.map((name) => findInChain(world, chain.slice(0, -1), name)).find(Boolean);
-  if (pass) {
-    resolveProxy(world, pass);
+  // 2. Precontent phase: `try_files` (never inherited from outer blocks in nginx).
+  const localScopes = localOnlyScopes(world);
+  const tryFiles = findInChain<NginxDirective>(localScopes, "try_files");
+  if (tryFiles) {
+    resolveTryFiles(world, tryFiles, queue);
     return;
   }
 
-  const tryFiles = inheritedDirective(block, "try_files", world.model.http);
-  if (tryFiles) {
-    resolveTryFiles(world, tryFiles, queue);
+  // 3. Content phase: `*_pass`, dynamic handlers, or static files.
+  resolveContentHandler(world, queue);
+}
+
+function resolveContentHandler(world: World, queue: Fork[], via?: Message) {
+  const chain = configChain(world);
+
+  const pass = PASS_DIRECTIVES.map((name) => findInChain<NginxDirective>(chain.slice(0, -1), name)).find(Boolean);
+  if (pass) {
+    resolveProxy(world, pass);
     return;
   }
 
@@ -83,15 +118,26 @@ export function resolveContent(world: World, queue: Fork[]) {
     return;
   }
 
-  resolveStatic(world, queue);
+  resolveStatic(world, queue, via);
+}
+
+/** Scopes local to the current location (or active `if` inside it) for non-inherited directives like `try_files`/`alias`. */
+function localOnlyScopes(world: World): NginxBlock[] {
+  const scopes: NginxBlock[] = [];
+  if (world.activeIfs.length > 0) scopes.push(world.activeIfs[world.activeIfs.length - 1]);
+  if (world.location) scopes.push(world.location.directive);
+  else scopes.push(world.server.directive);
+  return scopes;
 }
 
 /**
  * Configuration scopes whose directives apply to the request, innermost
- * first: active `if` blocks, the location chain, the server, then `http`.
+ * first: the last matching `if` block (matching nginx's pseudo-location replacement),
+ * the location chain, the server, then `http`.
  */
 export function configChain(world: World): NginxBlock[] {
-  const scopes: NginxBlock[] = [...[...world.activeIfs].reverse()];
+  const scopes: NginxBlock[] = [];
+  if (world.activeIfs.length > 0) scopes.push(world.activeIfs[world.activeIfs.length - 1]);
   let current: NginxBlock | undefined = world.location?.directive;
   while (current) {
     scopes.push(current);
@@ -104,7 +150,6 @@ export function configChain(world: World): NginxBlock[] {
 }
 
 function findInChain<T extends NginxDirective | NginxBlock>(
-  world: World,
   chain: NginxBlock[],
   name: string,
   blocks = false
@@ -152,15 +197,32 @@ function resolveProxy(world: World, directive: NginxDirective) {
     degrade(world, "low");
   };
 
-  if (url.startsWith("unix:")) {
-    const target = `${request.uri}${request.args ? `?${request.args}` : ""}`;
+  const unixMatch = /^(?:([a-z]+):\/\/)?(unix:[^:]+)(?::(\/.*))?$/.exec(url);
+  if (unixMatch) {
+    const protocol =
+      unixMatch[1] ?? (PASS_PROTOCOLS[directive.name] === "http" ? "unix" : PASS_PROTOCOLS[directive.name]);
+    const socketTarget = unixMatch[2];
+    const unixUriPart = unixMatch[3] ?? "";
+    const prefixLength =
+      world.validLocation && unixUriPart && location && !location.named && !location.kind.startsWith("regex")
+        ? location.pattern.length
+        : 0;
+    const targetUri = unixUriPart
+      ? `${unixUriPart}${request.uri.slice(prefixLength)}${request.args ? `?${request.args}` : ""}`
+      : world.validUnparsedUri
+        ? request.rawUri
+        : `${request.uri}${request.args ? `?${request.args}` : ""}`;
     const targetId = targetNodeId(directive, url);
     nodeIds.push(targetId);
     edgeIds.push(edgeId(routeId, targetId, directive.name));
+    const headerScope = chain.find((scope) => childDirectives(scope, "proxy_set_header").length > 0);
+    const headers = headerScope ? childDirectives(headerScope, "proxy_set_header") : [];
+    const formattedHeaders = headers.map((header) => [header.args[0], ...header.args.slice(1)].join(" "));
+    const websocketUpgrade = hasWebsocketUpgrade(headers);
     addStep(world, {
       phase: "upstream",
-      title: { key: "trace.content.proxyUnix", params: { directive: directive.name, target: url } },
-      details: [{ key: "trace.upstream.uriSent", params: { method: request.method, uri: target } }],
+      title: { key: "trace.content.proxyUnix", params: { directive: directive.name, target: socketTarget } },
+      details: [{ key: "trace.upstream.uriSent", params: { method: request.method, uri: targetUri } }],
       sources: [directive.loc],
       nodeIds,
       edgeIds,
@@ -169,14 +231,14 @@ function resolveProxy(world: World, directive: NginxDirective) {
     world.outcome = {
       kind: "proxy",
       proxy: {
-        protocol: "unix",
+        protocol,
         directive: directive.name,
-        target: url,
+        target: socketTarget,
         targetKnown: true,
-        uri: target,
+        uri: targetUri,
         uriKnown: true,
-        headers: [],
-        websocketUpgrade: false
+        headers: formattedHeaders,
+        websocketUpgrade
       }
     };
     return;
@@ -197,8 +259,8 @@ function resolveProxy(world: World, directive: NginxDirective) {
     return;
   }
 
-  const parsed = /^([a-z]+):\/\/([^/]*)(\/.*)?$/.exec(evaluated.text);
-  const protocol = parsed?.[1] ?? "http";
+  const parsed = /^([a-z][a-z0-9+.-]*):\/\/([^/]*)(\/.*)?$/i.exec(evaluated.text);
+  const protocol = parsed?.[1]?.toLowerCase() ?? PASS_PROTOCOLS[directive.name] ?? "http";
   const authority = parsed?.[2] ?? evaluated.text;
   const uriPart = parsed?.[3] ?? "";
 
@@ -235,7 +297,7 @@ function resolveProxy(world: World, directive: NginxDirective) {
     headers: [] as string[],
     websocketUpgrade: false
   };
-  const upstream = authority.startsWith("[") ? undefined : findUpstream(world, authority);
+  const upstream = authority.startsWith("[") ? undefined : findUpstream(world, authority, protocol);
 
   if (upstream) {
     expectation.upstream = {
@@ -283,8 +345,7 @@ function resolveProxy(world: World, directive: NginxDirective) {
   const headerScope = chain.find((scope) => childDirectives(scope, "proxy_set_header").length > 0);
   const headers = headerScope ? childDirectives(headerScope, "proxy_set_header") : [];
   expectation.headers = headers.map((header) => [header.args[0], ...header.args.slice(1)].join(" "));
-  const headerNames = headers.map((header) => header.args[0]?.toLowerCase());
-  expectation.websocketUpgrade = headerNames.includes("upgrade") && headerNames.includes("connection");
+  expectation.websocketUpgrade = hasWebsocketUpgrade(headers);
   if (expectation.websocketUpgrade) details.push({ key: "trace.upstream.websocket" });
 
   addStep(world, {
@@ -299,13 +360,24 @@ function resolveProxy(world: World, directive: NginxDirective) {
   world.outcome = { kind: "proxy", proxy: expectation };
 }
 
-function findUpstream(world: World, authority: string): UpstreamModel | undefined {
-  const direct = world.model.upstreams.get(authority)?.[0];
+function hasWebsocketUpgrade(headers: NginxDirective[]): boolean {
+  const upgrade = headers.find((h) => h.args[0]?.toLowerCase() === "upgrade");
+  const connection = headers.find((h) => h.args[0]?.toLowerCase() === "connection");
+  if (!upgrade || !connection) return false;
+  const connValue = connection.args.slice(1).join(" ").trim();
+  // `proxy_set_header Connection "";` is used to clear Connection for HTTP/1.1 keepalive, not WebSocket upgrade.
+  return connValue !== "" && connValue !== '""' && connValue !== "''";
+}
+
+function findUpstream(world: World, authority: string, protocol: string): UpstreamModel | undefined {
+  const pickHttp = (name: string) => world.model.upstreams.get(name)?.find((candidate) => candidate.context === "http");
+  const direct = pickHttp(authority);
   if (direct) return direct;
   const separator = authority.lastIndexOf(":");
   if (separator < 0) return undefined;
   const port = authority.slice(separator + 1);
-  return port === "80" ? world.model.upstreams.get(authority.slice(0, separator))?.[0] : undefined;
+  const defaultPort = protocol === "https" || protocol === "grpcs" ? "443" : "80";
+  return port === defaultPort ? pickHttp(authority.slice(0, separator)) : undefined;
 }
 
 function toBackend(server: UpstreamModel["servers"][number]): BackendExpectation {
@@ -348,7 +420,9 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
   world.limitations.push({ key: "trace.limit.filesystem" });
   degrade(world, "medium");
 
-  const last = evaluate(params[params.length - 1], world.scope).text;
+  const evaluatedLast = evaluate(params[params.length - 1], world.scope);
+  if (!evaluatedLast.known) degrade(world, "low");
+  const last = evaluatedLast.text;
   const [fallbackUri, fallbackArgs] = splitArgs(last);
   const code = /^=(\d+)$/.exec(last);
   const named = last.startsWith("@");
@@ -370,7 +444,8 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
 
   const takeFallback = (target: World) => {
     if (code) {
-      target.outcome = { kind: "not-found", status: Number(code[1]), reason: fallback, conditional: hit };
+      const status = Number(code[1]);
+      target.outcome = { kind: outcomeKindForStatus(status), status, reason: fallback, conditional: hit };
       return;
     }
     if (named) {
@@ -394,15 +469,32 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
     };
   };
 
-  const takeHit = (target: World) => resolveStatic(target, queue, hit);
+  // When `try_files` finds a file, nginx proceeds to this location's content handler (`fastcgi_pass`, `proxy_pass`, or static).
+  const takeHit = (target: World) => resolveContentHandler(target, queue, hit);
+
+  // Interactive filesystem assumption overrides the heuristic and suppresses the opposite fork.
+  if (world.filesystemAssumption === "exists") {
+    addStep(world, { phase: "content", title: hit, details: [fallback, ...probeDetails], sources, nodeIds, edgeIds });
+    world.assumptions.push({ key: "trace.tryFiles.assumeExists" });
+    world.assumedFilesystem = true;
+    takeHit(world);
+    return;
+  }
+  if (world.filesystemAssumption === "missing") {
+    addStep(world, { phase: "content", title: fallback, details: [hit, ...probeDetails], sources, nodeIds, edgeIds });
+    world.assumptions.push({ key: "trace.tryFiles.assumeMissing" });
+    world.assumedFilesystem = true;
+    takeFallback(world);
+    return;
+  }
 
   // Files are more likely to exist when the URI carries an extension; otherwise the fallback is the common case.
   const likelyFile =
     !request.uri.endsWith("/") && /\.[A-Za-z0-9]{1,8}$/.test(request.uri.slice(request.uri.lastIndexOf("/") + 1));
   const branch = (assumption: Message, take: (target: World) => void) => {
     if (world.forksLeft <= 0 || world.assumedFilesystem) return;
+    world.forksLeft -= 1;
     const clone = cloneWorld(world);
-    clone.forksLeft -= 1;
     clone.assumptions.push(assumption);
     clone.assumedFilesystem = true;
     clone.conditional = undefined;
@@ -422,6 +514,15 @@ function resolveTryFiles(world: World, directive: NginxDirective, queue: Fork[])
   takeFallback(world);
 }
 
+function outcomeKindForStatus(status: number): OutcomeKind {
+  if (status >= 500) return "server-error";
+  if (status === 403) return "forbidden";
+  if (status === 404) return "not-found";
+  if (status >= 400) return "rejected";
+  if ([301, 302, 303, 307, 308].includes(status)) return "redirect";
+  return "return";
+}
+
 function resolveStatic(world: World, queue: Fork[], via?: Message) {
   const request = world.scope.request;
   const location = world.location;
@@ -434,12 +535,18 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
   if (rootDirective && !root.known) degrade(world, "low");
   if (!rootDirective) details.push({ key: "trace.content.defaultRoot" });
 
-  const aliasDirective = findInChain<NginxDirective>(world, chain, "alias");
+  // `alias` is never inherited across locations/server in nginx.
+  const aliasDirective = findInChain<NginxDirective>(localOnlyScopes(world), "alias");
   const alias = aliasDirective ? evaluate(aliasDirective.args[0] ?? "", world.scope) : undefined;
-  const prefixLength =
-    alias && location && !location.named && !location.kind.startsWith("regex") ? location.pattern.length : 0;
+  const isRegexLocation = Boolean(location?.kind.startsWith("regex"));
+  const prefixLength = alias && location && !location.named && !isRegexLocation ? location.pattern.length : 0;
   const documentRoot = alias?.text ?? root.text;
-  const file = alias ? `${alias.text}${request.uri.slice(prefixLength)}` : `${root.text}${request.uri}`;
+  // In a regex location, `alias` specifies the full file path directly.
+  const file = alias
+    ? isRegexLocation
+      ? alias.text
+      : `${alias.text}${request.uri.slice(prefixLength)}`
+    : `${root.text}${request.uri}`;
   world.scope.documentRoot = documentRoot;
 
   const indexDirective = inheritedDirective(chain[0], "index", world.model.http);
@@ -454,9 +561,9 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
 
   /** Queues the other side of a filesystem assumption as an alternative outcome. */
   const otherwise = (assumption: Message, outcome: RouteOutcome) => {
-    if (world.forksLeft <= 0 || world.assumedFilesystem) return;
+    if (world.filesystemAssumption !== "auto" || world.forksLeft <= 0 || world.assumedFilesystem) return;
+    world.forksLeft -= 1;
     const clone = cloneWorld(world);
-    clone.forksLeft -= 1;
     clone.assumptions.push(assumption);
     clone.assumedFilesystem = true;
     clone.conditional = undefined;
@@ -466,8 +573,13 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
   };
 
   if (request.uri.endsWith("/")) {
-    const absolute = indexFiles.find((name) => name.startsWith("/"));
-    const indexName = absolute ?? `${request.uri}${indexFiles[0] ?? "index.html"}`;
+    const firstIndex = indexFiles[0] ?? "index.html";
+    const indexName = firstIndex.startsWith("/") ? firstIndex : `${request.uri}${firstIndex}`;
+    const indexFile = firstIndex.startsWith("/")
+      ? `${root.text}${firstIndex}`
+      : alias
+        ? `${alias.text}${request.uri.slice(prefixLength)}${firstIndex}`
+        : `${documentRoot}${indexName}`;
     const missing: RouteOutcome = autoindex
       ? { kind: "directory-listing", reason: { key: "trace.content.otherwiseListing" } }
       : { kind: "forbidden", status: 403, reason: { key: "trace.content.otherwiseForbidden" } };
@@ -476,12 +588,18 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
       title: { key: "trace.content.directory", params: { uri: request.uri, files: indexFiles.join(", ") } },
       details: [
         ...details,
-        { key: "trace.content.indexRedirect", params: { file: `${documentRoot}${indexName}`, uri: indexName } },
+        { key: "trace.content.indexRedirect", params: { file: indexFile, uri: indexName } },
         missing.reason as Message
       ],
       sources,
       nodeIds
     });
+    if (world.filesystemAssumption === "missing") {
+      world.assumptions.push({ key: "trace.static.assumeNoIndex" });
+      world.assumedFilesystem = true;
+      world.outcome = missing;
+      return;
+    }
     world.conditional ??= missing.reason as Message;
     otherwise({ key: "trace.static.assumeNoIndex" }, missing);
     world.assumedFilesystem = true;
@@ -497,6 +615,12 @@ function resolveStatic(world: World, queue: Fork[], via?: Message) {
     sources,
     nodeIds
   });
+  if (world.filesystemAssumption === "missing") {
+    world.assumptions.push({ key: "trace.static.assumeMissing" });
+    world.assumedFilesystem = true;
+    world.outcome = { kind: "not-found", status: 404, reason: { key: "trace.content.otherwiseNotFound" } };
+    return;
+  }
   world.outcome = {
     kind: "static",
     static: { documentRoot, file, indexFiles, autoindex },
@@ -516,7 +640,9 @@ function splitArgs(target: string): [string, string] {
 /** Applies the first `error_page` rule covering the outcome's status. Returns true when processing continues. */
 export function applyErrorPage(world: World): boolean {
   const status = world.outcome?.status;
-  if (world.inErrorPage || world.hasCustomBody || status === undefined || status < 400) return false;
+  const recursive =
+    inheritedDirective(configChain(world)[0], "recursive_error_pages", world.model.http)?.args[0] === "on";
+  if ((world.inErrorPage && !recursive) || world.hasCustomBody || status === undefined || status < 400) return false;
 
   const pages = inheritedDirectives(configChain(world)[0], "error_page", world.model.http);
   const page = pages.find((directive) => directive.args.some((arg) => /^\d+$/.test(arg) && Number(arg) === status));
@@ -534,14 +660,13 @@ export function applyErrorPage(world: World): boolean {
     rest[0] = rest[0].slice(1);
   }
   const target = evaluate(rest[0] ?? "", world.scope).text;
-  // `=code` changes the response status; a bare `=` keeps the original error status.
+  // In nginx: `=code` overwrites with `code`; bare `=` adopts the target's response code; no `=` keeps the original error status.
   const overwriteCode = overwrite && overwrite !== "=" ? Number(overwrite) : undefined;
-
-  world.errorStatus = overwriteCode ?? status;
+  world.errorStatus = overwrite === "=" ? undefined : (overwriteCode ?? status);
   world.inErrorPage = true;
-  world.scope.request.method = "GET";
 
   if (target.startsWith("/")) {
+    if (world.scope.request.method !== "HEAD") world.scope.request.method = "GET";
     const [uri, args] = splitArgs(target);
     addStep(world, {
       phase: "error-page",
@@ -556,6 +681,7 @@ export function applyErrorPage(world: World): boolean {
   }
 
   if (target.startsWith("@")) {
+    // Named location error pages preserve the original request method in nginx.
     const named = world.server.namedLocations.find((location) => location.pattern === target);
     addStep(world, {
       phase: "error-page",

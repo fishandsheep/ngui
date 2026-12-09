@@ -42,7 +42,7 @@ const POSIX_CLASSES: Record<string, string> = {
 };
 
 /** Escapes with the same meaning in PCRE and JavaScript. */
-const SHARED_LETTER_ESCAPES = new Set(["d", "D", "s", "S", "w", "W", "b", "B", "n", "r", "t", "f", "v", "c"]);
+const SHARED_LETTER_ESCAPES = new Set(["d", "D", "s", "S", "w", "W", "b", "B", "n", "r", "t", "f", "c"]);
 
 interface Translation {
   source: string;
@@ -153,6 +153,7 @@ export function translatePcre(pattern: string): Translation {
       const bracket = translateClass(pattern, index);
       if (bracket.unsupported) return fail();
       if (bracket.translated) translated = true;
+      if (bracket.unicode && !flags.includes("u")) flags = `${flags}u`;
       out += bracket.source;
       index = bracket.next;
       afterQuantifier = false;
@@ -169,12 +170,8 @@ export function translatePcre(pattern: string): Translation {
         continue;
       }
       if (rest.startsWith("(?>")) {
-        // Atomic group: a non-capturing group is the closest JavaScript has.
-        out += "(?:";
-        translated = true;
-        index += 3;
-        afterQuantifier = false;
-        continue;
+        // Atomic groups cannot be faithfully reproduced in JS and stripping them can both alter matches and create ReDoS.
+        return fail();
       }
       const pythonNamed = rest.match(/^\(\?P<([^>]+)>/);
       if (pythonNamed) {
@@ -193,6 +190,8 @@ export function translatePcre(pattern: string): Translation {
       }
       const inlineGroup = index === 0 ? rest.match(/^\(\?([ims]+):/) : null;
       if (inlineGroup) {
+        // Only safe as global flags when the inline group spans the entire pattern.
+        if (findMatchingParen(pattern, index) !== pattern.length - 1) return fail();
         flags = inlineGroup[1];
         out += "(?:";
         translated = true;
@@ -200,7 +199,7 @@ export function translatePcre(pattern: string): Translation {
         afterQuantifier = false;
         continue;
       }
-      if (/^\(\?[\d(&+\-|CJnUx]/.test(rest)) return fail();
+      if (/^\(\?[\d(&+\-|CJnUx]/.test(rest) || /^\(\?[ims]+[:)]/.test(rest)) return fail();
       out += char;
       index += 1;
       afterQuantifier = false;
@@ -208,10 +207,8 @@ export function translatePcre(pattern: string): Translation {
     }
 
     if (char === "+" && afterQuantifier) {
-      // Possessive quantifier; only the possessiveness is dropped.
-      translated = true;
-      index += 1;
-      continue;
+      // Possessive quantifiers (`++`, `*+`, `?+`, `{m,n}+`) prevent backtracking; dropping them is unsound and risks ReDoS.
+      return fail();
     }
 
     if (char === "*" || char === "+" || char === "?") {
@@ -270,6 +267,8 @@ function translateEscape(letter: string, inClass: boolean): EscapeResult {
       return text(inClass ? " \\t" : "[ \\t]");
     case "H":
       return inClass ? UNSUPPORTED : text("[^ \\t]");
+    case "v":
+      return text(inClass ? "\\n\\x0B\\x0C\\r\\x85" : "[\\n\\x0B\\x0C\\r\\x85]");
     case "V":
       return inClass ? UNSUPPORTED : text("[^\\n\\x0B\\x0C\\r\\x85]");
     case "R":
@@ -291,14 +290,36 @@ function translateEscape(letter: string, inClass: boolean): EscapeResult {
   }
 }
 
+function findMatchingParen(pattern: string, openIndex: number): number {
+  let depth = 0;
+  for (let index = openIndex; index < pattern.length; index += 1) {
+    const char = pattern[index];
+    if (char === "\\") {
+      index += 1;
+      continue;
+    }
+    if (char === "[") {
+      index = skipClass(pattern, index);
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+  }
+  return -1;
+}
+
 function translateClass(
   pattern: string,
   start: number
-): { source: string; next: number; translated: boolean; unsupported: boolean } {
+): { source: string; next: number; translated: boolean; unsupported: boolean; unicode: boolean } {
   let index = start + 1;
   let negated = false;
   let content = "";
   let translated = false;
+  let unicode = false;
 
   if (pattern[index] === "^") {
     negated = true;
@@ -314,13 +335,13 @@ function translateClass(
   while (index < pattern.length) {
     const char = pattern[index];
     if (char === "]")
-      return { source: `[${negated ? "^" : ""}${content}]`, next: index + 1, translated, unsupported: false };
+      return { source: `[${negated ? "^" : ""}${content}]`, next: index + 1, translated, unsupported: false, unicode };
 
     const posix = pattern.slice(index).match(/^\[:(\^?)([a-z]+):\]/);
     if (posix) {
       const body = POSIX_CLASSES[posix[2]];
       if (!body || (posix[1] && (negated || content)))
-        return { source: "", next: index, translated, unsupported: true };
+        return { source: "", next: index, translated, unsupported: true, unicode };
       if (posix[1]) negated = true;
       content += body;
       translated = true;
@@ -330,8 +351,9 @@ function translateClass(
 
     if (char === "\\") {
       const next = pattern[index + 1] ?? "";
+      if (next === "p" || next === "P") unicode = true;
       const escape = translateEscape(next, true);
-      if (escape.kind === "unsupported") return { source: "", next: index, translated, unsupported: true };
+      if (escape.kind === "unsupported") return { source: "", next: index, translated, unsupported: true, unicode };
       if (escape.kind === "keep") {
         content += `\\${next}`;
       } else {
@@ -346,7 +368,7 @@ function translateClass(
     index += 1;
   }
 
-  return { source: "", next: index, translated, unsupported: true };
+  return { source: "", next: index, translated, unsupported: true, unicode };
 }
 
 /**
@@ -433,12 +455,21 @@ function hasOverlappingAlternation(body: string): boolean {
   parts.push(current);
   if (parts.length < 2) return false;
   for (let i = 0; i < parts.length; i += 1) {
-    const a = parts[i];
+    const a = parts[i].replace(/\?$/, "");
     if (!a) return true;
     for (let j = i + 1; j < parts.length; j += 1) {
-      const b = parts[j];
+      const b = parts[j].replace(/\?$/, "");
       if (!b) return true;
-      if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+      if (
+        a === b ||
+        a.startsWith(b) ||
+        b.startsWith(a) ||
+        (a === "\\w" && b === "\\d") ||
+        (a === "\\d" && b === "\\w") ||
+        a === "." ||
+        b === "."
+      )
+        return true;
     }
   }
   return false;

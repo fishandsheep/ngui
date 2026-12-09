@@ -13,6 +13,7 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "parse.unclosedBlock": "块 `{directive}` 未用 `}` 关闭。",
   "parse.unclosedQuote": "存在未闭合的 {quote} 引号。",
   "parse.nestingTooDeep": "块嵌套超过 {limit} 层；解析在此处停止。",
+  "parse.sourceTruncated": "配置超出解析器大小限制，其余行未被分析。",
   "nginx.reported": "nginx 报告：`[{level}] {message}`",
   "nginx.testFailed": "nginx 报告配置测试失败：{message}。",
   "source.includesNotExpanded": "`include {path}` 未被展开。请粘贴 `nginx -T` 的输出，其中包含所有被 include 的文件。",
@@ -34,7 +35,7 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "server.invalidServerName.suggestion": "使用精确名称、位于点边界的通配符（`*.example.com`）或 regex（`~^…$`）。",
   "server.regexNotEvaluable": "regex server name `{name}` 使用了分析无法求值的 PCRE 语法。",
   "server.regexRisky": "regex server name `{name}` 含有嵌套的无界量词，可能造成灾难性回溯。",
-  "server.regexUnanchored": "regex server name `{name}` 未用 `^` 锚定。",
+  "server.regexUnanchored": "regex server name `{name}` 未同时用 `^` 和 `$` 锚定。",
   "server.duplicateServerName": "`{name}` 在同一 listen 套接字上被再次定义，nginx 会忽略此处。",
   "server.duplicateServerName.suggestion": "每个名称和 listen 套接字只保留一个 server。",
   "server.listen443WithoutSsl": "`listen {value}` 使用 443 端口却未启用 `ssl`。",
@@ -77,10 +78,18 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "location.aliasTraversal.suggestion": "给 location 补上尾部斜杠，或在 location 恰好等于最后一段路径时改用 `root`。",
   "location.addHeaderOverrides": "location `{path}` 中的 `add_header` 会替换全部继承的 header，丢失 {headers}。",
   "location.addHeaderOverrides.suggestion": "在此 location 中重复声明这些安全 header。",
+  "location.proxySetHeaderOverrides":
+    "location `{path}` 中的 `proxy_set_header` 会替换全部继承的代理 header，丢失 {headers}。",
+  "location.proxySetHeaderOverrides.suggestion": "在此 location 中重复声明继承的 `proxy_set_header` 指令。",
+  "location.ifIsEvil": "location 级 `if` 块中的 `{directive}` 会触发令人意外的 nginx 语义（`if` is evil）。",
+  "location.ifIsEvil.suggestion":
+    "在 `location` 内的 `if` 中尽量只使用 `return` 或 `rewrite ... last`，或改用 `map` / `try_files`。",
   "pass.noUpstreamBlock": "`{directive} {target}` 没有匹配的 `upstream` 块，nginx 会在启动时将其作为主机名解析。",
   "pass.noUpstreamBlock.suggestion": "若想指向一组后端，请定义 `upstream {target}`；否则这就是直连主机。",
   "pass.uriInRegexLocation": "regex location `{path}` 内的 `proxy_pass {target}` 带有 URI 部分，nginx 拒绝启动。",
   "pass.uriInRegexLocation.suggestion": "去掉 URI 部分，或改用变量，例如 `http://$upstream$uri`。",
+  "pass.uriInRestrictedContext": "`{context}` 内的 `proxy_pass {target}` 带有 URI 部分，nginx 拒绝启动。",
+  "pass.uriInRestrictedContext.suggestion": "在命名 location、`if` 或 `limit_except` 中移除 `proxy_pass` 的 URI 部分。",
   "pass.variableWithoutResolver":
     "`{directive}` 使用了 `{variable}` 而未配置 `resolver`；除非该值是 upstream 组名，否则 nginx 返回 500。",
   "pass.variableWithoutResolver.suggestion": "添加 `resolver`，或让该变量来自由已知 upstream 名称构成的 `map`。",
@@ -96,6 +105,26 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "upstream.backupOnly.suggestion": "添加主 server，或去掉 `backup` 标记。",
   "upstream.unused": "upstream `{name}` 未被任何 pass 指令引用。",
   "upstream.unused.suggestion": "删除它，或在 `*_pass` 指令中引用它。",
+  "upstream.ipHashWithBackup": "upstream `{name}` 同时使用了 `ip_hash` 和 `backup` 后端，nginx 拒绝启动。",
+  "upstream.ipHashWithBackup.suggestion": "移除 `backup`，或将 `ip_hash` 改为 `hash $remote_addr consistent`。",
+  "upstream.keepaliveMissingHttp11":
+    'upstream `{name}` 启用了 `keepalive`，但 `{location}` 未设置 `proxy_http_version 1.1` 和 `proxy_set_header Connection ""`。',
+  "upstream.keepaliveMissingHttp11.suggestion":
+    '添加 `proxy_http_version 1.1;` 和 `proxy_set_header Connection "";` 以真正复用上游长连接。',
+  "security.crlfInjection": "`{directive}` 插值了解码后的变量 `{variable}`，可能导致 HTTP 头/CRLF 注入。",
+  "security.crlfInjection.suggestion": "改用 `$request_uri` 替代 `$uri`，或在写入响应头/重定向前校验用户输入。",
+  "security.ssrfProxyPass": "`{directive}` 在目标主机位置使用了客户端可控变量 `{variable}`，存在 SSRF 风险。",
+  "security.ssrfProxyPass.suggestion": "通过显式 `map` 白名单将请求映射到已知内部 upstream，不要直接插值客户端输入。",
+  "security.hostSpoofing": "`proxy_set_header Host $http_host` 会原样转发客户端发送的原始 `Host` 请求头。",
+  "security.hostSpoofing.suggestion": "除非必须保留非标准端口，否则建议改用 nginx 规范化后的 `$host`。",
+  "security.allowWithoutDeny": "存在 `allow` 访问规则但缺少 `deny all`，列表之外的客户端仍可访问。",
+  "security.allowWithoutDeny.suggestion": "在 `allow` 规则之后添加 `deny all;` 以拒绝未列出的地址。",
+  "security.addHeaderMissingAlways":
+    "通过 `add_header` 设置的安全头 `{header}` 缺少 `always`，在 4xx/5xx 响应中会被省略。",
+  "security.addHeaderMissingAlways.suggestion": "在指令末尾追加 `always`：`add_header {header} ... always;`。",
+  "security.mergeSlashesOff":
+    "`merge_slashes off` 关闭了斜杠合并，请求 `//admin` 可能绕过 `location /admin` 等前缀规则。",
+  "security.mergeSlashesOff.suggestion": "除非上游明确需要原始重复斜杠，否则保持默认的 `merge_slashes on`。",
   "tls.insecureProtocols": "`ssl_protocols` 启用了 {protocols}。",
   "tls.insecureProtocols.suggestion": "只允许 `TLSv1.2` 和 `TLSv1.3`。",
   "secret.embeddedCredential": "`{directive}` 中含有疑似凭据的内容。",
@@ -165,6 +194,7 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.return.close": "`return 444` 不发送响应直接关闭连接。",
   "trace.return.invalid": "`return {value}` 无效，nginx 拒绝启动。",
   "trace.content.limitExcept": "`limit_except {methods}` 不允许 {method}，nginx 返回 403。",
+  "trace.content.accessDenied": "`deny all` 拒绝了该请求，nginx 返回 403。",
   "trace.content.proxy": "`{directive}` 将请求发送到 `{target}`",
   "trace.content.proxyUnix": "`{directive}` 将请求发送到 Unix 套接字 `{target}`",
   "trace.content.tryFiles": "`try_files` 依次探测：{candidates}",
@@ -212,6 +242,7 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.limit.thirdParty": "不会模拟 Lua、njs、Perl 及第三方模块。",
   "trace.limit.access": "基于地址的访问规则（`{rule}`）取决于客户端，未做求值。",
   "trace.limit.gaveUp": "在分析限制内无法解析该请求。",
+  "trace.limit.timeout": "追踪超时（可能存在灾难性正则回溯）；已终止工作线程以保持界面响应。",
   "trace.summary.proxy": "{request} → {where} → {upstream}{uri}",
   "trace.summary.redirect": "{request} → {status} 重定向到 {location}",
   "trace.summary.return": "{request} → {where} 返回 {status}",
@@ -230,5 +261,5 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "trace.tryFiles.assumeExists": "假设某个被探测的路径存在。",
   "trace.summary.listing": "{request} → {where} 提供目录列表",
   "trace.summary.errorPage": "{request} → {where} 返回 {status}，由 {file} 应答",
-  "request.rejected.tooLong": "The request line exceeds 8 KiB; nginx answers 400 before routing."
+  "request.rejected.tooLong": "请求行超过 8 KiB，nginx 在路由前返回 400。"
 };

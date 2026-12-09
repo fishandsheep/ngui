@@ -7,8 +7,8 @@ import {
   type ParsedSource,
   type SourceLocation
 } from "./ast";
-import { PASS_DIRECTIVES, hasUriPart, upstreamName } from "./directives";
-import type { ConfigModel, ServerModel } from "./model";
+import { PASS_DIRECTIVES, extractVariables, firstVariable, hasUriPart, upstreamName } from "./directives";
+import { inheritedDirectives, type ConfigModel, type LocationModel, type ServerModel } from "./model";
 import type { ConfigIssue, IssueSeverity } from "./types";
 
 /**
@@ -62,6 +62,10 @@ const SECURITY_HEADERS = [
 const INSECURE_PROTOCOLS = new Set(["SSLv2", "SSLv3", "TLSv1", "TLSv1.1"]);
 const SENSITIVE_HEADERS = /^(authorization|proxy-authorization|x-api-key|api-key|x-auth-token|x-token|cookie)$/i;
 const SECRET_VARIABLE = /(token|secret|password|passwd|api_?key|private_?key|credential)/i;
+const PROXY_CRITICAL_HEADERS = ["host", "x-real-ip", "x-forwarded-for", "x-forwarded-proto"];
+const SAFE_LOCATION_IF_DIRECTIVES = new Set(["return", "rewrite", "set", "break"]);
+const CRLF_UNSAFE_VARS = new Set(["uri", "document_uri", "args", "query_string"]);
+const SSRF_UNTRUSTED_VARS = new Set(["uri", "document_uri", "host", "http_host", "request_uri"]);
 
 export function analyzeConfig(model: ConfigModel, parsed: ParsedSource): ConfigIssue[] {
   const issues: ConfigIssue[] = [];
@@ -105,6 +109,7 @@ const CHECKS: Check[] = [
   checkPassDirectives,
   checkUpstreams,
   checkTls,
+  checkSecurity,
   checkSecrets
 ];
 
@@ -226,7 +231,13 @@ function checkServers({ model, report }: AnalysisContext) {
         if (listen.flags.some((flag) => SOCKET_OPTIONS.has(flag.split("=")[0]))) socket.optionOwners.push(server);
         sockets.set(key, socket);
 
-        if (isHttp && listen.port === 443 && !listen.ssl) {
+        if (
+          isHttp &&
+          listen.port === 443 &&
+          !listen.ssl &&
+          !listen.flags.includes("quic") &&
+          !listen.flags.includes("http3")
+        ) {
           report({
             code: "server.listen443WithoutSsl",
             severity: "warning",
@@ -275,7 +286,7 @@ function checkServers({ model, report }: AnalysisContext) {
           params: { name: name.name },
           nodes: [name.directive]
         });
-      if (name.regex && !isAnchored(name.regex.pattern))
+      if (name.regex && !isFullyAnchored(name.regex.pattern))
         report({
           code: "server.regexUnanchored",
           severity: "info",
@@ -285,17 +296,19 @@ function checkServers({ model, report }: AnalysisContext) {
         });
 
       if (name.kind !== "exact" || !server.listens.length) continue;
-      const ports = server.listens
-        .map((listen) => listen.port ?? "")
-        .sort()
-        .join(",");
-      const key = `${ports}|${name.name}`;
-      names.set(key, [...(names.get(key) ?? []), server]);
+      const loweredName = name.name.toLowerCase();
+      for (const listen of server.listens) {
+        const key = `${listen.address}:${listen.port ?? ""}|${loweredName}`;
+        const existing = names.get(key) ?? [];
+        if (!existing.includes(server)) existing.push(server);
+        names.set(key, existing);
+      }
     }
 
     const sslListen = server.listens.find((listen) => listen.ssl);
     if (sslListen) {
-      const certificate = inherited(block, model, "ssl_certificate")[0];
+      const parentContextBlock = server.context === "stream" ? model.stream : model.http;
+      const certificate = inheritedDirectives(block, "ssl_certificate", parentContextBlock)[0];
       if (!certificate) {
         report({
           code: "server.sslMissingCertificate",
@@ -305,7 +318,7 @@ function checkServers({ model, report }: AnalysisContext) {
           nodes: [sslListen.directive],
           suggestion: "server.sslMissingCertificate.suggestion"
         });
-      } else if (!inherited(block, model, "ssl_certificate_key").length) {
+      } else if (!inheritedDirectives(block, "ssl_certificate_key", parentContextBlock).length) {
         report({
           code: "server.sslMissingCertificateKey",
           severity: "error",
@@ -319,7 +332,7 @@ function checkServers({ model, report }: AnalysisContext) {
 
     const topLevelReturn = childDirectives(block, "return")[0];
     const hasRoutes =
-      server.locations.length > 0 ||
+      server.locations.some((loc) => !loc.named) ||
       block.children.some((child) => !("children" in child) && PASS_DIRECTIVES.includes(child.name));
     if (topLevelReturn && hasRoutes) {
       report({
@@ -403,12 +416,17 @@ function checkServers({ model, report }: AnalysisContext) {
     }
   }
 
-  for (const servers of names.values()) {
+  const reportedDupServers = new Set<string>();
+  for (const [key, servers] of names) {
+    const targetName = key.slice(key.indexOf("|") + 1);
     for (const server of servers.slice(1)) {
       const directive = server.names.find(
-        (name) => name.kind === "exact" && servers[0].names.some((other) => other.name === name.name)
+        (name) => name.kind === "exact" && name.name.toLowerCase() === targetName
       )?.directive;
-      if (directive)
+      if (directive) {
+        const dedupeKey = `${directive.id}:${targetName}`;
+        if (reportedDupServers.has(dedupeKey)) continue;
+        reportedDupServers.add(dedupeKey);
         report({
           code: "server.duplicateServerName",
           severity: "warning",
@@ -417,6 +435,7 @@ function checkServers({ model, report }: AnalysisContext) {
           nodes: [directive],
           suggestion: "server.duplicateServerName.suggestion"
         });
+      }
     }
   }
 }
@@ -426,22 +445,31 @@ function label(server: ServerModel) {
 }
 
 function checkLocations({ model, report }: AnalysisContext) {
-  for (const server of model.servers) {
+  const checkDuplicateSiblings = (locations: LocationModel[]) => {
     const seen = new Set<string>();
-    for (const location of server.allLocations) {
-      const block = location.directive;
-      const key = `${location.modifier}:${location.pattern}`;
-      if (seen.has(key))
+    for (const location of locations) {
+      // In nginx, `location /a` and `location ^~ /a` share the same prefix namespace and conflict at startup.
+      const normalizedModifier = location.modifier === "^~" ? "" : location.modifier;
+      const key = `${normalizedModifier}:${location.pattern}`;
+      if (seen.has(key)) {
         report({
           code: "location.duplicate",
           severity: "error",
-          loc: block.loc,
-          params: { path: block.args.join(" ") || "/" },
-          nodes: [block],
+          loc: location.directive.loc,
+          params: { path: location.directive.args.join(" ") || "/" },
+          nodes: [location.directive],
           suggestion: "location.duplicate.suggestion"
         });
+      }
       seen.add(key);
+      if (location.nested.length > 0) checkDuplicateSiblings(location.nested);
+    }
+  };
 
+  for (const server of model.servers) {
+    checkDuplicateSiblings(server.locations);
+    for (const location of server.allLocations) {
+      const block = location.directive;
       const path = block.args.join(" ") || "/";
       if (location.regex?.unsupported)
         report({
@@ -479,7 +507,10 @@ function checkLocations({ model, report }: AnalysisContext) {
           suggestion: "location.percentInPattern.suggestion"
         });
 
-      if (block.children.some((child) => "children" in child && child.name === "if")) {
+      const locationIfs = block.children.filter(
+        (child): child is NginxBlock => "children" in child && child.name === "if"
+      );
+      if (locationIfs.length > 0) {
         report({
           code: "location.containsIf",
           severity: "info",
@@ -488,6 +519,21 @@ function checkLocations({ model, report }: AnalysisContext) {
           nodes: [block],
           suggestion: "location.containsIf.suggestion"
         });
+        for (const ifBlock of locationIfs) {
+          for (const child of ifBlock.children) {
+            if (!("children" in child) && !SAFE_LOCATION_IF_DIRECTIVES.has(child.name)) {
+              report({
+                code: "location.ifIsEvil",
+                severity: "warning",
+                loc: child.loc,
+                params: { directive: child.name },
+                nodes: [child, ifBlock],
+                suggestion: "location.ifIsEvil.suggestion"
+              });
+              break;
+            }
+          }
+        }
       }
 
       if (!location.named && !hasHandler(block)) {
@@ -503,7 +549,7 @@ function checkLocations({ model, report }: AnalysisContext) {
 
       for (const directive of childDirectives(block, "proxy_pass")) {
         const target = directive.args[0] ?? "";
-        if (location.kind === "prefix" && hasUriPart(target)) {
+        if ((location.kind === "prefix" || location.kind === "prefix-priority") && hasUriPart(target)) {
           report({
             code: "location.proxyPassUriWithPrefix",
             severity: "info",
@@ -528,7 +574,12 @@ function checkLocations({ model, report }: AnalysisContext) {
       }
 
       const alias = childDirectives(block, "alias")[0];
-      if (alias && location.kind === "prefix" && alias.args[0]?.endsWith("/") && !location.pattern.endsWith("/")) {
+      if (
+        alias &&
+        (location.kind === "prefix" || location.kind === "prefix-priority") &&
+        alias.args[0]?.endsWith("/") &&
+        !location.pattern.endsWith("/")
+      ) {
         report({
           code: "location.aliasTraversal",
           severity: "warning",
@@ -539,19 +590,41 @@ function checkLocations({ model, report }: AnalysisContext) {
         });
       }
 
-      const headers = childDirectives(block, "add_header").map((directive) => directive.args[0]?.toLowerCase());
+      const addHeaderDirectives = childDirectives(block, "add_header");
+      const headers = addHeaderDirectives.map((directive) => directive.args[0]?.toLowerCase());
       if (headers.length > 0 && !location.named) {
-        const parent = inherited(block.parent ?? server.directive, model, "add_header")
+        const parent = inheritedDirectives(block.parent ?? server.directive, "add_header", model.http)
           .map((directive) => directive.args[0]?.toLowerCase())
           .filter((name) => name && SECURITY_HEADERS.includes(name) && !headers.includes(name));
         if (parent.length > 0) {
           report({
             code: "location.addHeaderOverrides",
             severity: "warning",
-            loc: childDirectives(block, "add_header")[0].loc,
+            loc: addHeaderDirectives[0].loc,
             params: { path, headers: parent.join(", ") },
-            nodes: childDirectives(block, "add_header"),
+            nodes: addHeaderDirectives,
             suggestion: "location.addHeaderOverrides.suggestion"
+          });
+        }
+      }
+
+      const proxyHeaders = childDirectives(block, "proxy_set_header");
+      if (proxyHeaders.length > 0 && !location.named) {
+        const localNames = proxyHeaders.map((directive) => directive.args[0]?.toLowerCase());
+        const dropped = inheritedDirectives(block.parent ?? server.directive, "proxy_set_header", model.http)
+          .map((directive) => directive.args[0]?.toLowerCase())
+          .filter(
+            (name): name is string =>
+              Boolean(name) && PROXY_CRITICAL_HEADERS.includes(name) && !localNames.includes(name)
+          );
+        if (dropped.length > 0) {
+          report({
+            code: "location.proxySetHeaderOverrides",
+            severity: "warning",
+            loc: proxyHeaders[0].loc,
+            params: { path, headers: [...new Set(dropped)].join(", ") },
+            nodes: proxyHeaders,
+            suggestion: "location.proxySetHeaderOverrides.suggestion"
           });
         }
       }
@@ -564,19 +637,27 @@ function checkPassDirectives({ model, report }: AnalysisContext) {
   // Upstreams reached through a `map` value are in use as well.
   for (const map of model.maps) {
     for (const value of [...map.entries.map((entry) => entry.value), map.defaultValue ?? ""]) {
-      referenced.add(value.replace(/^https?:\/\//, "").split("/")[0]);
+      const targetName = upstreamName(value);
+      if (targetName) referenced.add(targetName);
     }
   }
   for (const node of walkNodes(model.root)) {
     if ("children" in node || !PASS_DIRECTIVES.includes(node.name)) continue;
     const target = node.args[0] ?? "";
-    const variable = /\$([a-zA-Z_][a-zA-Z0-9_]*)/.exec(target)?.[1];
+    const variable = firstVariable(target);
     const scope = node.parent;
     const location = scope?.name === "location" ? scope : undefined;
 
     if (variable) {
-      const fromMap = model.maps.some((map) => map.target === `$${variable}`);
-      if (!fromMap && !inherited(scope ?? model.root, model, "resolver").length) {
+      const matchingMaps = model.maps.filter((map) => map.target === `$${variable}`);
+      const allMapTargetsAreUpstreams =
+        matchingMaps.length > 0 &&
+        matchingMaps.every((map) =>
+          [...map.entries.map((entry) => entry.value), map.defaultValue ?? ""]
+            .filter(Boolean)
+            .every((val) => model.upstreams.has(upstreamName(val)))
+        );
+      if (!allMapTargetsAreUpstreams && !inheritedDirectives(scope ?? model.root, "resolver", model.http).length) {
         report({
           code: "pass.variableWithoutResolver",
           severity: "warning",
@@ -586,12 +667,84 @@ function checkPassDirectives({ model, report }: AnalysisContext) {
           suggestion: "pass.variableWithoutResolver.suggestion"
         });
       }
+      // Check for SSRF when a client-controlled variable forms the target authority.
+      const authorityPart = upstreamName(target);
+      const authorityVars = extractVariables(authorityPart);
+      for (const v of authorityVars) {
+        const isClientControlled =
+          SSRF_UNTRUSTED_VARS.has(v) || v.startsWith("arg_") || v.startsWith("http_") || /^\d+$/.test(v);
+        if (isClientControlled) {
+          report({
+            code: "security.ssrfProxyPass",
+            severity: "warning",
+            loc: node.loc,
+            params: { directive: node.name, variable: `$${v}` },
+            nodes: [node],
+            suggestion: "security.ssrfProxyPass.suggestion"
+          });
+          break;
+        }
+      }
       continue;
     }
 
     const name = upstreamName(target);
     referenced.add(name);
-    if (model.upstreams.has(name)) continue;
+
+    // Check `proxy_pass` with URI inside regex/named/if/limit_except BEFORE skipping known upstreams!
+    if (node.name === "proxy_pass" && hasUriPart(target)) {
+      if (location && /^(~|~\*)$/.test(location.args[0] ?? "")) {
+        report({
+          code: "pass.uriInRegexLocation",
+          severity: "error",
+          loc: node.loc,
+          params: { target, path: location.args.slice(1).join(" ") },
+          nodes: [node, location],
+          suggestion: "pass.uriInRegexLocation.suggestion"
+        });
+      } else if (location && (location.args[0] ?? "").startsWith("@")) {
+        report({
+          code: "pass.uriInRestrictedContext",
+          severity: "error",
+          loc: node.loc,
+          params: { target, context: `location ${location.args[0]}` },
+          nodes: [node, location],
+          suggestion: "pass.uriInRestrictedContext.suggestion"
+        });
+      } else if (scope && (scope.name === "if" || scope.name === "limit_except")) {
+        report({
+          code: "pass.uriInRestrictedContext",
+          severity: "error",
+          loc: node.loc,
+          params: { target, context: scope.name },
+          nodes: [node, scope],
+          suggestion: "pass.uriInRestrictedContext.suggestion"
+        });
+      }
+    }
+
+    const matchedUpstreams = model.upstreams.get(name);
+    if (matchedUpstreams) {
+      const httpUpstream = matchedUpstreams.find((u) => u.context === "http");
+      if (node.name === "proxy_pass" && httpUpstream?.keepalive && scope) {
+        const httpVer = inheritedDirectives(scope, "proxy_http_version", model.http)[0]?.args[0];
+        const proxyHeaders = inheritedDirectives(scope, "proxy_set_header", model.http);
+        const connHeader = proxyHeaders.find((h) => h.args[0]?.toLowerCase() === "connection");
+        const clearsConn = connHeader && (connHeader.args[1] ?? "") === "";
+        if (httpVer !== "1.1" || !clearsConn) {
+          const where = location ? location.args.join(" ") : scope.name;
+          report({
+            code: "upstream.keepaliveMissingHttp11",
+            severity: "warning",
+            loc: node.loc,
+            params: { name: httpUpstream.name, location: where },
+            nodes: [node, httpUpstream.directive],
+            suggestion: "upstream.keepaliveMissingHttp11.suggestion"
+          });
+        }
+      }
+      continue;
+    }
 
     const host = name.split(":")[0];
     const looksLikeHost =
@@ -610,47 +763,53 @@ function checkPassDirectives({ model, report }: AnalysisContext) {
         suggestion: "pass.noUpstreamBlock.suggestion"
       });
     }
-
-    if (node.name === "proxy_pass" && location && hasUriPart(target) && /^(~|~\*)$/.test(location.args[0] ?? "")) {
-      report({
-        code: "pass.uriInRegexLocation",
-        severity: "error",
-        loc: node.loc,
-        params: { target, path: location.args.slice(1).join(" ") },
-        nodes: [node, location],
-        suggestion: "pass.uriInRegexLocation.suggestion"
-      });
-    }
   }
 
-  for (const upstream of model.upstreams.values()) {
-    const first = upstream[0];
-    if (first.context === "http" && !referenced.has(first.name)) {
-      report({
-        code: "upstream.unused",
-        severity: "info",
-        loc: first.directive.loc,
-        params: { name: first.name },
-        nodes: [first.directive],
-        suggestion: "upstream.unused.suggestion"
-      });
+  for (const upstreams of model.upstreams.values()) {
+    for (const upstream of upstreams) {
+      if (!referenced.has(upstream.name)) {
+        report({
+          code: "upstream.unused",
+          severity: "info",
+          loc: upstream.directive.loc,
+          params: { name: upstream.name },
+          nodes: [upstream.directive],
+          suggestion: "upstream.unused.suggestion"
+        });
+      }
     }
   }
 }
 
 function checkUpstreams({ model, report }: AnalysisContext) {
   for (const [name, upstreams] of model.upstreams) {
-    for (const upstream of upstreams.slice(1)) {
-      report({
-        code: "upstream.duplicateName",
-        severity: "error",
-        loc: upstream.directive.loc,
-        params: { name },
-        nodes: [upstream.directive],
-        suggestion: "upstream.duplicateName.suggestion"
-      });
+    // `http` and `stream` have separate upstream namespaces in nginx.
+    const seenContexts = new Set<string>();
+    for (const upstream of upstreams) {
+      if (seenContexts.has(upstream.context)) {
+        report({
+          code: "upstream.duplicateName",
+          severity: "error",
+          loc: upstream.directive.loc,
+          params: { name },
+          nodes: [upstream.directive],
+          suggestion: "upstream.duplicateName.suggestion"
+        });
+      }
+      seenContexts.add(upstream.context);
     }
     for (const upstream of upstreams) {
+      if (upstream.balancing === "ip_hash" && upstream.servers.some((backend) => backend.backup)) {
+        const backupServer = upstream.servers.find((backend) => backend.backup)!;
+        report({
+          code: "upstream.ipHashWithBackup",
+          severity: "error",
+          loc: backupServer.directive.loc,
+          params: { name },
+          nodes: [backupServer.directive, upstream.directive],
+          suggestion: "upstream.ipHashWithBackup.suggestion"
+        });
+      }
       if (upstream.servers.length === 0) {
         report({
           code: "upstream.empty",
@@ -717,23 +876,121 @@ function checkTls({ model, report }: AnalysisContext) {
   }
 }
 
-function checkSecrets({ model, report }: AnalysisContext) {
-  let reported = false;
+function checkSecurity({ model, report }: AnalysisContext) {
   for (const node of walkNodes(model.root)) {
-    if ("children" in node || reported) continue;
+    if ("children" in node) {
+      // Check `allow` without `deny all` inside any block.
+      const allows = childDirectives(node, "allow").filter((d) => d.args[0] !== "all");
+      const denies = childDirectives(node, "deny");
+      if (allows.length > 0 && !denies.some((d) => d.args[0] === "all")) {
+        report({
+          code: "security.allowWithoutDeny",
+          severity: "warning",
+          loc: allows[0].loc,
+          nodes: [allows[0], node],
+          suggestion: "security.allowWithoutDeny.suggestion"
+        });
+      }
+      continue;
+    }
+
+    if (node.name === "merge_slashes" && node.args[0] === "off") {
+      report({
+        code: "security.mergeSlashesOff",
+        severity: "warning",
+        loc: node.loc,
+        nodes: [node],
+        suggestion: "security.mergeSlashesOff.suggestion"
+      });
+      continue;
+    }
+
+    if (node.name === "proxy_set_header") {
+      const headerName = node.args[0]?.toLowerCase();
+      const headerVal = node.args.slice(1).join(" ");
+      if (headerName === "host" && /\$(?:\{http_host\}|http_host)\b/.test(headerVal)) {
+        report({
+          code: "security.hostSpoofing",
+          severity: "warning",
+          loc: node.loc,
+          nodes: [node],
+          suggestion: "security.hostSpoofing.suggestion"
+        });
+      }
+      checkCrlfVariables(node, headerVal, report);
+      continue;
+    }
+
+    if (node.name === "add_header") {
+      const headerName = node.args[0] ?? "";
+      const hasAlways = node.args[node.args.length - 1] === "always";
+      const valArgs = hasAlways ? node.args.slice(1, -1) : node.args.slice(1);
+      const headerVal = valArgs.join(" ");
+      checkCrlfVariables(node, headerVal, report);
+      if (SECURITY_HEADERS.includes(headerName.toLowerCase()) && !hasAlways) {
+        report({
+          code: "security.addHeaderMissingAlways",
+          severity: "info",
+          loc: node.loc,
+          params: { header: headerName },
+          nodes: [node],
+          suggestion: "security.addHeaderMissingAlways.suggestion"
+        });
+      }
+      continue;
+    }
+
+    if (node.name === "return") {
+      const status = Number(node.args[0]);
+      if ([301, 302, 303, 307, 308].includes(status)) {
+        checkCrlfVariables(node, node.args.slice(1).join(" "), report);
+      }
+      continue;
+    }
+
+    if (node.name === "rewrite") {
+      const replacement = node.args[1] ?? "";
+      const flag = node.args[2];
+      if (flag === "redirect" || flag === "permanent" || /^(https?:\/\/|\$scheme)/.test(replacement)) {
+        checkCrlfVariables(node, replacement, report);
+      }
+    }
+  }
+}
+
+function checkCrlfVariables(node: NginxNode, value: string, report: AnalysisContext["report"]) {
+  for (const v of extractVariables(value)) {
+    if (CRLF_UNSAFE_VARS.has(v) || v.startsWith("arg_")) {
+      report({
+        code: "security.crlfInjection",
+        severity: "warning",
+        loc: node.loc,
+        params: { directive: node.name, variable: `$${v}` },
+        nodes: [node],
+        suggestion: "security.crlfInjection.suggestion"
+      });
+      return;
+    }
+  }
+}
+
+function checkSecrets({ model, report }: AnalysisContext) {
+  for (const node of walkNodes(model.root)) {
+    if ("children" in node) continue;
+    const val = node.args[1] ?? "";
+    const hasVarRef = /\$(?:\{?[a-zA-Z_]|\d)/.test(val);
     const suspicious =
       (["proxy_set_header", "fastcgi_param", "uwsgi_param", "scgi_param"].includes(node.name) &&
         SENSITIVE_HEADERS.test(node.args[0] ?? "") &&
-        Boolean(node.args[1]) &&
-        !node.args[1].startsWith("$")) ||
+        Boolean(val) &&
+        !hasVarRef) ||
       (node.name === "set" &&
         SECRET_VARIABLE.test(node.args[0] ?? "") &&
-        Boolean(node.args[1]) &&
-        !/^["']?\$/.test(node.args[1]) &&
-        node.args[1].length >= 8) ||
+        Boolean(val) &&
+        !hasVarRef &&
+        val.length >= 8) ||
       /^[a-z]+:\/\/[^/\s:@]+:[^@\s]+@/.test(node.args.join(" "));
     if (suspicious) {
-      reported = true;
       report({
         code: "secret.embeddedCredential",
         severity: "warning",
@@ -753,6 +1010,13 @@ const HANDLERS = [
   "rewrite",
   "root",
   "alias",
+  "index",
+  "autoindex",
+  "stub_status",
+  "empty_gif",
+  "flv",
+  "mp4",
+  "deny",
   "perl",
   "js_content",
   "content_by_lua_file",
@@ -761,19 +1025,10 @@ const HANDLERS = [
 
 function hasHandler(block: NginxBlock): boolean {
   return block.children.some((child) =>
-    "children" in child ? child.name === "if" && hasHandler(child) : HANDLERS.includes(child.name)
+    "children" in child
+      ? (child.name === "if" && hasHandler(child)) || child.name === "location" || child.name === "limit_except"
+      : HANDLERS.includes(child.name)
   );
-}
-
-function inherited(block: NginxBlock, model: ConfigModel, name: string) {
-  let current: NginxBlock | undefined = block;
-  while (current) {
-    const found = childDirectives(current, name);
-    if (found.length) return found;
-    if (current.name === "server") break;
-    current = current.parent;
-  }
-  return model.http ? childDirectives(model.http, name) : [];
 }
 
 function isAnchored(pattern: string) {
@@ -783,4 +1038,8 @@ function isAnchored(pattern: string) {
     /^\\A/.test(pattern) ||
     /^\(\?[a-z]*[ims][a-z]*\)\^/.test(pattern)
   );
+}
+
+function isFullyAnchored(pattern: string) {
+  return isAnchored(pattern) && (/(?<!\\)\$$/.test(pattern) || /\\[zZ]$/.test(pattern));
 }

@@ -1,41 +1,102 @@
 import type { RouteRequest, RouteTrace } from "./types";
+import type { WorkerResponse } from "./traceWorker";
 
 /**
  * Runs the trace engine off the main thread when workers are available, with
- * a hard timeout: the worker is terminated on overrun, so a catastrophic
- * location regex (ReDoS) can delay one request but never freeze the
- * interface. The worker analyzes the configuration itself — the engine is
- * pure, so there is nothing to share but text.
+ * a hard timeout: on overrun the worker is terminated and a structured timeout
+ * trace is returned immediately (never re-running a ReDoS pattern synchronously
+ * on the main thread).
  */
 
-const TIMEOUT_MS = 1500;
+export const TRACE_TIMEOUT_MS = 1500;
 
 export type TraceResult = { trace: RouteTrace; timedOut?: boolean };
 
+interface PendingEntry {
+  request: RouteRequest;
+  fallback: () => RouteTrace;
+  resolve: (value: TraceResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
 let worker: Worker | null = null;
 let nextId = 1;
-let fallbackRef: (() => RouteTrace) | null = null;
-const pending = new Map<number, { resolve: (value: TraceResult) => void; timer: number }>();
+const pending = new Map<number, PendingEntry>();
+
+function buildTimeoutTrace(request: RouteRequest): RouteTrace {
+  const reason = { key: "trace.limit.timeout" as const };
+  return {
+    status: "routed",
+    outcome: { kind: "unknown", reason },
+    confidence: "low",
+    summary: reason,
+    request: {
+      scheme: request.scheme,
+      host: request.host,
+      port: request.port,
+      method: request.method,
+      rawPath: request.path,
+      uri: request.path,
+      args: request.query,
+      normalized: false
+    },
+    steps: [
+      {
+        id: "timeout",
+        phase: "request",
+        title: reason,
+        details: [],
+        status: "unknown",
+        sources: [],
+        nodeIds: [],
+        edgeIds: []
+      }
+    ],
+    locationNodeIds: [],
+    assumptions: [],
+    alternatives: [],
+    nodeIds: [],
+    edgeIds: [],
+    limitations: [reason]
+  };
+}
+
+function failAllPending(timedOutId?: number) {
+  const entries = [...pending.entries()];
+  pending.clear();
+  for (const [id, entry] of entries) {
+    clearTimeout(entry.timer);
+    if (id === timedOutId) {
+      entry.resolve({ trace: buildTimeoutTrace(entry.request), timedOut: true });
+    } else {
+      entry.resolve({ trace: entry.fallback() });
+    }
+  }
+}
 
 function ensureWorker(): Worker | null {
   if (worker) return worker;
   if (typeof Worker === "undefined") return null;
   try {
-    worker = new Worker(new URL("./traceWorker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (event: MessageEvent) => {
-      const data = event.data as { kind: string; id: number; traceJson?: string; message?: string };
+    const instance = new Worker(new URL("./traceWorker.ts", import.meta.url), { type: "module" });
+    instance.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const data = event.data;
       const entry = pending.get(data.id);
       if (!entry) return;
       pending.delete(data.id);
-      window.clearTimeout(entry.timer);
-      if (data.kind === "trace" && data.traceJson) {
-        entry.resolve({ trace: JSON.parse(data.traceJson) as RouteTrace });
+      clearTimeout(entry.timer);
+      if (data.kind === "trace") {
+        entry.resolve({ trace: data.trace });
       } else {
-        pending.delete(data.id);
-        window.clearTimeout(entry.timer);
-        entry.resolve({ trace: fallbackRef ? fallbackRef() : (undefined as never) });
+        entry.resolve({ trace: entry.fallback() });
       }
     };
+    instance.onerror = () => {
+      if (worker === instance) worker = null;
+      instance.terminate();
+      failAllPending();
+    };
+    worker = instance;
     return worker;
   } catch {
     worker = null;
@@ -43,26 +104,25 @@ function ensureWorker(): Worker | null {
   }
 }
 
-/** Traces a request in the worker; the fallback keeps the interface answerable anywhere it cannot run. */
+/** Traces a request in the worker; falls back synchronously only when Web Workers are unavailable or error out. */
 export async function traceRequestSafe(
   config: string,
   request: RouteRequest,
   fallback: () => RouteTrace
 ): Promise<TraceResult> {
-  fallbackRef = fallback;
   const instance = ensureWorker();
   if (!instance) return { trace: fallback() };
 
   const id = nextId++;
   return new Promise<TraceResult>((resolve) => {
-    const timer = window.setTimeout(() => {
-      pending.delete(id);
-      // A stuck worker is killed and rebuilt; the next request starts fresh.
+    const timer = setTimeout(() => {
+      if (!pending.has(id)) return;
+      // Terminate the hung worker and return a safe timeout trace without running ReDoS on the main thread.
+      if (worker === instance) worker = null;
       instance.terminate();
-      worker = null;
-      resolve({ trace: fallback(), timedOut: true });
-    }, TIMEOUT_MS);
-    pending.set(id, { resolve, timer });
+      failAllPending(id);
+    }, TRACE_TIMEOUT_MS);
+    pending.set(id, { request, fallback, resolve, timer });
     instance.postMessage({ kind: "trace", id, config, request });
   });
 }
@@ -70,6 +130,5 @@ export async function traceRequestSafe(
 export function disposeTraceWorker() {
   worker?.terminate();
   worker = null;
-  pending.forEach((entry) => window.clearTimeout(entry.timer));
-  pending.clear();
+  failAllPending();
 }

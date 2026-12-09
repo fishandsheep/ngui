@@ -1,7 +1,7 @@
 import type { Message } from "../../i18n/types";
 import type { NginxBlock, NginxNode, SourceLocation } from "../ast";
 import type { ConfigModel, LocationModel, ServerModel } from "../model";
-import type { Confidence, RouteOutcome, RouteStep } from "../types";
+import type { Confidence, FilesystemAssumption, RouteOutcome, RouteStep } from "../types";
 import type { VariableScope } from "./variables";
 
 /**
@@ -44,8 +44,12 @@ export interface World {
   outcome?: RouteOutcome;
   /** The "otherwise" of the final outcome, e.g. 404 when a static file is missing. */
   conditional?: Message;
+  /** Interactive user override for filesystem checks (`auto` branches both). */
+  filesystemAssumption: FilesystemAssumption;
   /** Continue processing with a new URI or inside a named location. */
-  pending?: { kind: "redirect"; uri: string; args: string } | { kind: "named"; location: LocationModel };
+  pending?:
+    | { kind: "redirect"; uri: string; args: string; skipServerRewrite?: boolean }
+    | { kind: "named"; location: LocationModel };
   /** Status being served through an `error_page`. */
   errorStatus?: number;
   inErrorPage: boolean;

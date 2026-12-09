@@ -30,6 +30,8 @@ export interface ConfigIssue {
 
 export type Scheme = "http" | "https";
 
+export type FilesystemAssumption = "auto" | "exists" | "missing";
+
 export interface RouteRequest {
   scheme: Scheme;
   /** Lowercase hostname without port; empty when the client sends no Host. */
@@ -42,6 +44,10 @@ export interface RouteRequest {
   method: string;
   /** Lowercased header names with dashes turned into underscores (`upgrade`, `x_api_key`). */
   headers: Record<string, string>;
+  /** Optional interactive runtime assumption override for filesystem checks (`try_files`, static files). */
+  assumptions?: {
+    filesystem?: FilesystemAssumption;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +157,7 @@ export interface RouteTrace {
     scheme: Scheme;
     host: string;
     port: number;
+    method?: string;
     /** Path as typed. */
     rawPath: string;
     /** Normalized URI nginx matches locations against. */
@@ -231,7 +238,7 @@ export interface TopologyGraph {
   issues: ConfigIssue[];
   /** Summary of the pasted text: files, nginx's own test result. */
   source: {
-    files: { path: string; lines: number }[];
+    files: { path: string; lines: number; startLine?: number }[];
     lineCount: number;
     truncated: boolean;
     nginx: NginxReport;

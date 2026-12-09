@@ -149,17 +149,65 @@ export function buildTopologyGraph(model: ConfigModel, parsed: ParsedSource, iss
   const graphNodes = [...nodes.values()];
   const graphEdges = [...edges.values()];
 
+  // Pre-index nodes and edges by directiveId and source location for O(N + E + I) issue linkage.
+  const nodesByDirective = new Map<string, string[]>();
+  const nodesByLoc = new Map<string, string[]>();
+  for (const node of graphNodes) {
+    for (const dirId of node.directiveIds) {
+      const list = nodesByDirective.get(dirId);
+      if (list) list.push(node.id);
+      else nodesByDirective.set(dirId, [node.id]);
+    }
+    if (node.source) {
+      const key = locKey(node.source);
+      const list = nodesByLoc.get(key);
+      if (list) list.push(node.id);
+      else nodesByLoc.set(key, [node.id]);
+    }
+  }
+
+  const edgesByDirective = new Map<string, string[]>();
+  const edgesByLoc = new Map<string, string[]>();
+  for (const edge of graphEdges) {
+    for (const dirId of edge.directiveIds) {
+      const list = edgesByDirective.get(dirId);
+      if (list) list.push(edge.id);
+      else edgesByDirective.set(dirId, [edge.id]);
+    }
+    if (edge.sourceLocation) {
+      const key = locKey(edge.sourceLocation);
+      const list = edgesByLoc.get(key);
+      if (list) list.push(edge.id);
+      else edgesByLoc.set(key, [edge.id]);
+    }
+  }
+
+  const lookupRelated = (
+    byDirective: Map<string, string[]>,
+    byLoc: Map<string, string[]>,
+    issue: ConfigIssue
+  ): string[] => {
+    const matched = new Set<string>();
+    if (issue.directiveIds) {
+      for (const dirId of issue.directiveIds) {
+        const list = byDirective.get(dirId);
+        if (list) for (const id of list) matched.add(id);
+      }
+    }
+    if (issue.loc) {
+      const list = byLoc.get(locKey(issue.loc));
+      if (list) for (const id of list) matched.add(id);
+    }
+    return [...matched];
+  };
+
   return {
     nodes: graphNodes,
     edges: graphEdges,
     issues: issues.map((issue) => ({
       ...issue,
-      relatedNodeIds: graphNodes
-        .filter((node) => relates(node.directiveIds, node.source, issue))
-        .map((node) => node.id),
-      relatedEdgeIds: graphEdges
-        .filter((edge) => relates(edge.directiveIds, edge.sourceLocation, issue))
-        .map((edge) => edge.id)
+      relatedNodeIds: lookupRelated(nodesByDirective, nodesByLoc, issue),
+      relatedEdgeIds: lookupRelated(edgesByDirective, edgesByLoc, issue)
     })),
     source: describeSource(parsed)
   };
@@ -240,9 +288,7 @@ function connectDirectives(
       const variableId = variableNodeId(model, child, variable);
       // A `map` decides the value: every upstream it can produce is a possible next hop.
       for (const map of model.maps.filter((candidate) => candidate.target === `$${variable}`)) {
-        for (const value of new Set(
-          map.entries.map((entry) => entry.value.replace(/^https?:\/\//, "").split("/")[0])
-        )) {
+        for (const value of new Set(map.entries.map((entry) => upstreamName(entry.value)))) {
           const upstream = model.upstreams.get(value)?.[0];
           if (upstream) addEdge(parentId, upstreamNodeId(upstream), "dynamic", child.name, child);
         }
@@ -297,26 +343,19 @@ function summarizeArgs(directive: NginxDirective) {
   return text.length > 48 ? `${text.slice(0, 47)}…` : text;
 }
 
-function relates(directiveIds: string[] | undefined, source: SourceLocation | undefined, issue: ConfigIssue) {
-  if (directiveIds?.some((id) => issue.directiveIds?.includes(id))) return true;
-  return Boolean(
-    source &&
-    issue.loc &&
-    source.line === issue.loc.line &&
-    source.column === issue.loc.column &&
-    source.file === issue.loc.file
-  );
+function locKey(loc: SourceLocation) {
+  return `${loc.file ?? ""}:${loc.line}:${loc.column}`;
 }
 
 function describeSource(parsed: ParsedSource): TopologyGraph["source"] {
-  const lineCount = parsed.source.split("\n").length;
+  const lines = parsed.source.split("\n");
+  const lineCount = lines.length;
   const files = parsed.files.map((file, index) => {
     const next = parsed.files[index + 1];
     let end = next ? next.markerLine : lineCount + 1;
     // Trim trailing blank lines that belong to the separator, not the file.
-    const lines = parsed.source.split("\n");
     while (end > file.startLine && lines[end - 2]?.trim() === "") end -= 1;
-    return { path: file.path, lines: end - file.startLine };
+    return { path: file.path, lines: end - file.startLine, startLine: file.startLine };
   });
 
   const nginx: NginxReport = {
