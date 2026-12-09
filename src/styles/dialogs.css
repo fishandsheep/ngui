@@ -21,6 +21,26 @@
   letter-spacing: -0.015em;
 }
 
+.export-dialog__formats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 12px 16px 0;
+}
+
+.export-dialog__formats button {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: var(--fs-card);
+  color: var(--muted);
+}
+
+.export-dialog__formats button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--panel-2) 84%, var(--accent) 16%);
+}
+
 .export-dialog fieldset {
   margin: 14px 0 0;
   padding: 0 16px;
@@ -63,6 +83,73 @@
 .export-dialog__actions button.is-primary {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
   color: var(--accent);
+}
+
+.shortcuts-list {
+  margin: 12px 16px 0;
+  display: grid;
+  gap: 8px;
+}
+
+.shortcuts-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.shortcuts-list__row dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcuts-list__row kbd {
+  min-width: 24px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: var(--fs-meta);
+  text-align: center;
+}
+
+.shortcuts-list__row dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-card);
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 8px 10px 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: var(--fs-card);
+}
+
+.toast__close {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
 }
 
 .crash-screen {

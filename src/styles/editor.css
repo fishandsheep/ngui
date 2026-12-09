@@ -6,11 +6,64 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
   background: #080d18;
+}
+
+.code-editor--finding {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.code-editor:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
 }
 
 :root[data-theme="light"] .code-editor {
   background: #fbfcff;
+}
+
+.code-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.code-find input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--button);
+  color: var(--text);
+  font-size: var(--fs-code);
+}
+
+.code-find__count {
+  color: var(--muted);
+  font-size: var(--fs-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding-inline: 4px;
+}
+
+.code-find button {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 4px;
+}
+
+.code-editor__body {
+  position: relative;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .code-gutter,
@@ -78,10 +131,39 @@
   border-radius: 4px;
 }
 
+.code-line--error {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.code-line--warning {
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+
 .code-gutter-line {
+  position: relative;
   display: block;
   padding: 0 2px;
   border-radius: 4px;
+}
+
+.code-gutter-line--error::before,
+.code-gutter-line--warning::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  transform: translateY(-50%);
+}
+
+.code-gutter-line--error::before {
+  background: var(--danger);
+}
+
+.code-gutter-line--warning::before {
+  background: var(--warn);
 }
 
 .code-line-active {
@@ -100,7 +182,6 @@
 
 .tok-block {
   color: var(--syntax-block);
-  font-weight: 500;
 }
 
 .tok-directive {

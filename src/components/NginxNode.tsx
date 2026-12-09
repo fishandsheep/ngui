@@ -1,6 +1,6 @@
 import { Handle, Position, type NodeProps } from "reactflow";
 import { GitBranch, Globe2, HardDrive, Route, Server, Shuffle } from "lucide-react";
-import { useI18n } from "../i18n/react";
+import { useI18n } from "../i18n/useI18n";
 import type { MessageKey } from "../i18n/types";
 import type { Confidence, TopologyNode, TopologyNodeType } from "../engine";
 import type { FlowData } from "../graph/graphLayout";

@@ -1,5 +1,5 @@
 import { Copy } from "lucide-react";
-import { useI18n } from "../i18n/react";
+import { useI18n } from "../i18n/useI18n";
 import type { MessageKey } from "../i18n/types";
 import type { ConfigIssue, IssueSeverity } from "../engine";
 import type { IssueFilter, IssueScope } from "../app/state";
@@ -10,9 +10,11 @@ interface IssuesPanelProps {
   counts: { error: number; warning: number; info: number };
   filter: IssueFilter;
   scope: IssueScope;
+  issueQuery: string;
   hasParseErrors: boolean;
   onFilter: (filter: IssueFilter) => void;
   onScope: (scope: IssueScope) => void;
+  onIssueQuery: (query: string) => void;
   onJump: (issue: ConfigIssue) => void;
   onCopy: (text: string) => void;
 }
@@ -29,21 +31,24 @@ const SEVERITY_KEY: Record<IssueSeverity, MessageKey> = {
 };
 
 /**
- * One place for parse errors and configuration checks, each linked to its
- * line in the editor. Severity is expressed by text first; colour only assists.
+ * One place for parse errors, misconfigurations, and Gixy-class security checks,
+ * each linked to its line in the editor. Severity is expressed by text first; colour only assists.
  */
 export function IssuesPanel({
   issues,
   counts,
   filter,
   scope,
+  issueQuery,
   hasParseErrors,
   onFilter,
   onScope,
+  onIssueQuery,
   onJump,
   onCopy
 }: IssuesPanelProps) {
   const { t, message } = useI18n();
+  const totalScoped = counts.error + counts.warning + counts.info;
 
   return (
     <div className="issues" aria-label={t("issues.title")}>
@@ -62,9 +67,10 @@ export function IssuesPanel({
             type="button"
             className={filter === "all" ? "is-active" : ""}
             aria-pressed={filter === "all"}
+            aria-label={t("issues.allFilter", { count: totalScoped })}
             onClick={() => onFilter("all")}
           >
-            {counts.error + counts.warning + counts.info}
+            {totalScoped}
           </button>
           <button
             type="button"
@@ -97,6 +103,16 @@ export function IssuesPanel({
             {counts.info}
           </button>
         </div>
+        {totalScoped > 3 || issueQuery ? (
+          <input
+            type="search"
+            className="issues-search"
+            value={issueQuery}
+            placeholder={t("issues.filterPlaceholder")}
+            aria-label={t("issues.filterPlaceholder")}
+            onChange={(event) => onIssueQuery(event.target.value)}
+          />
+        ) : null}
       </div>
       <div className="issues-scroll">
         {hasParseErrors ? (
@@ -132,13 +148,13 @@ export function IssuesPanel({
                 <button
                   type="button"
                   className="issue-item__copy"
-                  title={t("issues.copyDirective")}
-                  aria-label={t("issues.copyDirective")}
+                  title={t("issues.copyIssue")}
+                  aria-label={t("issues.copyIssue")}
                   onClick={() =>
                     onCopy(
                       issue.loc.file
                         ? `${issue.loc.file}:${issue.loc.fileLine ?? issue.loc.line}: ${message({ key: issue.messageKey, params: issue.params })}`
-                        : message({ key: issue.messageKey, params: issue.params })
+                        : `line ${issue.loc.line}: ${message({ key: issue.messageKey, params: issue.params })}`
                     )
                   }
                 >

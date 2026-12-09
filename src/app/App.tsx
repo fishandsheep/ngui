@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ReactFlowProvider } from "reactflow";
-import { useI18n, I18nProvider } from "../i18n/react";
+import { I18nProvider } from "../i18n/react";
+import { useI18n } from "../i18n/useI18n";
 import type { ConfigIssue, RouteStep } from "../engine";
-import { buildTopologyExport, type TopologyExport } from "../lib/export";
+import {
+  buildMarkdownReport,
+  buildMermaidDiagram,
+  buildTopologyExport,
+  downloadBlob,
+  type ExportFormat
+} from "../lib/export";
 import { copyText, readTextFile } from "../lib/clipboard";
 import { exportPng } from "../lib/png";
 import { CodeEditor, type CodeEditorHandle } from "../components/CodeEditor";
@@ -11,6 +18,8 @@ import { DetailPanel } from "../components/DetailPanel";
 import { ErrorBoundary } from "../components/ErrorBoundary";
 import { ExportDialog } from "../components/ExportDialog";
 import { RequestBar } from "../components/RequestBar";
+import { ShortcutsDialog } from "../components/ShortcutsDialog";
+import { Toast } from "../components/Toast";
 import { TopologyCanvas } from "../components/TopologyCanvas";
 import { TopBar } from "../components/TopBar";
 import { usePreferences } from "./preferences";
@@ -20,8 +29,7 @@ import { examples } from "../examples";
 
 /**
  * The workspace shell: top bar, configuration panel, request bar above the
- * canvas, and the details panel. Everything user-facing reads its strings
- * from the i18n layer.
+ * canvas, details panel, toast feedback, and export/shortcuts dialogs.
  */
 export function AppRoot() {
   const preferences = usePreferences();
@@ -48,15 +56,31 @@ export function AppRoot() {
 function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferences> }) {
   const { t, language, message } = useI18n();
   const workspace = useWorkspace();
-  const { state, dispatch, graph, trace, suggestions, issues, issueCounts, updating } = workspace;
+  const {
+    state,
+    dispatch,
+    graph,
+    trace,
+    suggestions,
+    issues,
+    issueCounts,
+    totalIssueCounts,
+    debouncedQuery,
+    updating
+  } = workspace;
   const { theme, setTheme, language: preferredLanguage, setLanguage, tourDone, markTourDone } = preferences;
   const { start: startTour } = useTour(theme, markTourDone);
 
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>("json");
   const [includeDirectives, setIncludeDirectives] = useState(false);
   const [includeTrace, setIncludeTrace] = useState(true);
+  const [redactExport, setRedactExport] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [fitTrigger, setFitTrigger] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const dragDepthRef = useRef(0);
   const editorRef = useRef<CodeEditorHandle | null>(null);
   const requestInputRef = useRef<HTMLInputElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -64,13 +88,24 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
   const tourStarted = useRef<boolean>(false);
 
   const hasParseErrors = graph.issues.some((issue) => issue.source === "parse");
+  const hasSecretWarning = graph.issues.some((issue) => issue.messageKey === "secret.embeddedCredential");
+
+  const activeHighlightTrace = useMemo(() => {
+    if (!trace) return undefined;
+    if (state.previewAlternativeIndex !== null && trace.alternatives[state.previewAlternativeIndex]) {
+      return trace.alternatives[state.previewAlternativeIndex];
+    }
+    return trace;
+  }, [state.previewAlternativeIndex, trace]);
+
   const highlight = useMemo(
     () => ({
-      nodeIds: trace?.nodeIds ?? [],
-      edgeIds: [...(trace?.edgeIds ?? []), ...(state.selection.edgeId ? [state.selection.edgeId] : [])],
-      active: Boolean(trace) || Boolean(state.selection.edgeId)
+      nodeIds: activeHighlightTrace?.nodeIds ?? [],
+      edgeIds: [...(activeHighlightTrace?.edgeIds ?? []), ...(state.selection.edgeId ? [state.selection.edgeId] : [])],
+      serverNodeId: activeHighlightTrace?.server?.nodeId,
+      active: Boolean(activeHighlightTrace) || Boolean(state.selection.edgeId)
     }),
-    [trace, state.selection.edgeId]
+    [activeHighlightTrace, state.selection.edgeId]
   );
 
   useEffect(() => {
@@ -102,16 +137,30 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
     }
   }, [dispatch, t]);
 
-  const focusLine = useCallback((line: number) => {
-    editorRef.current?.focusLine(line);
-  }, []);
+  const focusLine = useCallback(
+    (line: number) => {
+      if (state.leftCollapsed) {
+        dispatch({ type: "panel/left", collapsed: false });
+        window.setTimeout(() => editorRef.current?.focusLine(line), 60);
+        return;
+      }
+      if (state.canvasFocused) {
+        dispatch({ type: "panel/canvasFocus", focused: false });
+        window.setTimeout(() => editorRef.current?.focusLine(line), 60);
+        return;
+      }
+      editorRef.current?.focusLine(line);
+    },
+    [dispatch, state.canvasFocused, state.leftCollapsed]
+  );
 
   const selectRelated = useCallback(
     (issue: ConfigIssue) => {
       const nodeId = issue.relatedNodeIds?.[0];
       const edgeId = issue.relatedEdgeIds?.[0];
-      if (edgeId && !nodeId) dispatch({ type: "selection/edge", edgeId });
-      else dispatch({ type: "selection/node", nodeId });
+      if (edgeId && !nodeId) dispatch({ type: "selection/edge", edgeId, issueId: issue.id });
+      else if (nodeId) dispatch({ type: "selection/node", nodeId, issueId: issue.id });
+      else dispatch({ type: "selection/issue", issueId: issue.id });
       focusLine(issue.loc.line);
     },
     [dispatch, focusLine]
@@ -150,29 +199,11 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
         });
         return;
       }
-      dispatch({ type: "config/set", config: result.text, origin: "session" });
+      dispatch({ type: "config/load", config: result.text, origin: "session" });
       dispatch({ type: "status", status: t("config.loaded", { name: file.name }) });
     },
     [dispatch, t]
   );
-
-  const doExportJson = useCallback(() => {
-    const data: TopologyExport = buildTopologyExport(graph, trace, {
-      includeDirectives,
-      includeTrace,
-      language,
-      render: (value) => message(value as never)
-    });
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "nginx-topology.json";
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
-    setExportOpen(false);
-    dispatch({ type: "status", status: t("export.done", { name: "nginx-topology.json" }) });
-  }, [graph, trace, includeDirectives, includeTrace, language, message, dispatch, t]);
 
   const doExportPng = useCallback(async () => {
     const viewport = canvasRef.current?.querySelector(".react-flow__viewport") as HTMLElement | null;
@@ -188,11 +219,73 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
     }
   }, [dispatch, t, theme]);
 
+  const doExportConfirm = useCallback(async () => {
+    const opts = {
+      includeDirectives,
+      includeTrace,
+      redact: redactExport,
+      language,
+      render: (value: { key: string; params?: Record<string, string | number> }) => message(value as never)
+    };
+    if (exportFormat === "png") {
+      setExportOpen(false);
+      await doExportPng();
+      return;
+    }
+    if (exportFormat === "markdown") {
+      const md = buildMarkdownReport(graph, trace, opts);
+      downloadBlob("nginx-report.md", md, "text/markdown;charset=utf-8");
+      setExportOpen(false);
+      dispatch({ type: "status", status: t("export.done", { name: "nginx-report.md" }) });
+      return;
+    }
+    if (exportFormat === "mermaid") {
+      const mmd = buildMermaidDiagram(graph, { redact: redactExport });
+      downloadBlob("nginx-topology.mmd", mmd, "text/plain;charset=utf-8");
+      setExportOpen(false);
+      dispatch({ type: "status", status: t("export.done", { name: "nginx-topology.mmd" }) });
+      return;
+    }
+    const data = buildTopologyExport(graph, trace, opts);
+    downloadBlob("nginx-topology.json", JSON.stringify(data, null, 2), "application/json");
+    setExportOpen(false);
+    dispatch({ type: "status", status: t("export.done", { name: "nginx-topology.json" }) });
+  }, [
+    dispatch,
+    doExportPng,
+    exportFormat,
+    graph,
+    includeDirectives,
+    includeTrace,
+    language,
+    message,
+    redactExport,
+    t,
+    trace
+  ]);
+
+  const handlePngButton = useCallback(() => {
+    if (hasSecretWarning) {
+      setExportFormat("png");
+      setExportOpen(true);
+    } else {
+      void doExportPng();
+    }
+  }, [doExportPng, hasSecretWarning]);
+
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = target?.matches("input, textarea, select, [contenteditable='true']");
       if (event.key === "Escape") {
+        if (exportOpen) {
+          setExportOpen(false);
+          return;
+        }
+        if (shortcutsOpen) {
+          setShortcutsOpen(false);
+          return;
+        }
         dispatch({ type: "selection/clear" });
         if (typing) (target as HTMLElement).blur();
         return;
@@ -200,27 +293,36 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
       if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key === "/") {
         event.preventDefault();
+        if (state.leftCollapsed) dispatch({ type: "panel/left", collapsed: false });
         searchRef.current?.focus();
       } else if (event.key.toLowerCase() === "r") {
         event.preventDefault();
         requestInputRef.current?.focus();
       } else if (event.key.toLowerCase() === "f") {
         event.preventDefault();
-        canvasRef.current?.dispatchEvent(new CustomEvent("ngui-fit"));
+        setFitTrigger((count) => count + 1);
       } else if (event.key === "[" || event.key === "]") {
+        if (issues.length === 0) return;
         const direction = event.key === "]" ? 1 : -1;
-        const current = issues.findIndex(
-          (issue) => state.selection.nodeId && issue.relatedNodeIds?.includes(state.selection.nodeId)
-        );
-        const next = issues[(current + direction + issues.length) % issues.length];
+        const current = state.selection.issueId
+          ? issues.findIndex((issue) => issue.id === state.selection.issueId)
+          : -1;
+        const nextIndex =
+          current === -1
+            ? direction > 0
+              ? 0
+              : issues.length - 1
+            : (current + direction + issues.length) % issues.length;
+        const next = issues[nextIndex];
         if (next) selectRelated(next);
       } else if (event.key === "?") {
-        dispatch({ type: "status", status: t("app.shortcuts") });
+        event.preventDefault();
+        setShortcutsOpen(true);
       }
     };
     document.addEventListener("keydown", onShortcut);
     return () => document.removeEventListener("keydown", onShortcut);
-  }, [dispatch, issues, selectRelated, state.selection.nodeId, t]);
+  }, [dispatch, exportOpen, issues, selectRelated, shortcutsOpen, state.leftCollapsed, state.selection.issueId]);
 
   const canvasColumn = (
     <div className="canvas-column">
@@ -234,6 +336,9 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
           requestInputRef.current = element;
         }}
         onText={(text) => dispatch({ type: "request/text", text })}
+        onMethod={(method) => dispatch({ type: "request/method", method })}
+        onHeaders={(headers) => dispatch({ type: "request/headers", headers })}
+        onFilesystem={(filesystem) => dispatch({ type: "request/filesystem", filesystem })}
         onLive={(on) => dispatch({ type: "live/toggle", on })}
         onTouch={() => dispatch({ type: "request/touch" })}
         onFocusEditor={() => dispatch({ type: "status", status: "" })}
@@ -241,13 +346,14 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
       <div ref={canvasRef} className="canvas-holder">
         <TopologyCanvas
           graph={graph}
-          query={state.query}
+          query={debouncedQuery}
           layout={state.layout}
           selectedNodeId={state.selection.nodeId}
           selectedEdgeId={state.selection.edgeId}
           highlight={highlight}
           updating={updating}
           canvasFocused={state.canvasFocused}
+          fitTrigger={fitTrigger}
           positions={state.positions}
           onSelectNode={(node) => dispatch({ type: "selection/node", nodeId: node.id })}
           onSelectEdge={(edgeId) => dispatch({ type: "selection/edge", edgeId })}
@@ -255,6 +361,7 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
           onRotate={() => dispatch({ type: "layout/rotate" })}
           onFocus={(focused) => dispatch({ type: "panel/canvasFocus", focused })}
           onMove={({ id, x, y }) => dispatch({ type: "canvas/move", positions: { [id]: { x, y } } })}
+          onLoadSample={() => dispatch({ type: "config/load", config: examples[0].config, origin: "example" })}
         />
       </div>
     </div>
@@ -263,17 +370,27 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
   return (
     <div
       className={`app-shell ${state.canvasFocused ? "canvas-focused" : ""} ${dragOver ? "drag-over" : ""}`}
-      onDragOver={(event) => {
+      data-mobile-tab={state.mobileTab}
+      onDragEnter={(event) => {
         if (event.dataTransfer.types.includes("Files")) {
-          event.preventDefault();
+          dragDepthRef.current += 1;
           setDragOver(true);
         }
       }}
-      onDragLeave={() => setDragOver(false)}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) {
+          event.preventDefault();
+        }
+      }}
+      onDragLeave={() => {
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+        if (dragDepthRef.current === 0) setDragOver(false);
+      }}
       onDrop={(event) => {
+        dragDepthRef.current = 0;
+        setDragOver(false);
         if (!event.dataTransfer.files.length) return;
         event.preventDefault();
-        setDragOver(false);
         void onFile(event.dataTransfer.files[0]);
       }}
     >
@@ -283,34 +400,68 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
         fullscreen={fullscreen}
         onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
         onToggleLanguage={() => setLanguage(preferredLanguage === "en" ? "zh" : "en")}
-        onExportJson={() => setExportOpen(true)}
-        onExportPng={() => void doExportPng()}
+        onExportJson={() => {
+          setExportFormat("json");
+          setExportOpen(true);
+        }}
+        onExportPng={handlePngButton}
         onStartTour={() => void startTour()}
+        onShowShortcuts={() => setShortcutsOpen(true)}
         onToggleFullscreen={() => void toggleFullscreen()}
-        onShowNginxReport={() => dispatch({ type: "issue/filter", filter: "all" })}
+        onShowNginxReport={() => {
+          dispatch({ type: "panel/left", collapsed: false });
+          dispatch({ type: "panel/canvasFocus", focused: false });
+          dispatch({ type: "issue/scope", scope: "all" });
+          dispatch({ type: "issue/filter", filter: "all" });
+          dispatch({ type: "panel/mobileTab", tab: "config" });
+        }}
       />
+      <div className="mobile-tabs" role="tablist" aria-label={t("app.toolbar")}>
+        {(
+          [
+            ["config", "app.tab.config"],
+            ["canvas", "app.tab.canvas"],
+            ["result", "app.tab.result"]
+          ] as const
+        ).map(([tab, labelKey]) => (
+          <button
+            key={tab}
+            type="button"
+            role="tab"
+            aria-selected={state.mobileTab === tab}
+            className={state.mobileTab === tab ? "is-active" : ""}
+            onClick={() => dispatch({ type: "panel/mobileTab", tab })}
+          >
+            {t(labelKey)}
+          </button>
+        ))}
+      </div>
       <div className="workspace">
         <ConfigPanel
           graph={graph}
           issues={issues}
           counts={issueCounts}
+          totalErrors={totalIssueCounts.error}
           filter={state.issueFilter}
           scope={state.issueScope}
           query={state.query}
+          issueQuery={state.issueQuery}
           collapsed={state.leftCollapsed}
           origin={state.configOrigin}
           hasParseErrors={hasParseErrors}
           onQuery={(query) => dispatch({ type: "query/set", query })}
+          onIssueQuery={(query) => dispatch({ type: "issue/query", query })}
           onToggle={() => dispatch({ type: "panel/left", collapsed: !state.leftCollapsed })}
           onFile={(file) => void onFile(file)}
           onExample={(id) => {
             const example = examples.find((candidate) => candidate.id === id);
-            if (example) dispatch({ type: "config/set", config: example.config, origin: "example" });
+            if (example) dispatch({ type: "config/load", config: example.config, origin: "example" });
           }}
           onClear={() => dispatch({ type: "config/clear" })}
           onIssueFilter={(filter) => dispatch({ type: "issue/filter", filter })}
           onIssueScope={(scope) => dispatch({ type: "issue/scope", scope })}
           onIssueJump={selectRelated}
+          onJumpLine={focusLine}
           onCopy={(text) => void copy(text)}
           searchRef={(element) => {
             searchRef.current = element;
@@ -320,32 +471,42 @@ function Workspace({ preferences }: { preferences: ReturnType<typeof usePreferen
             ref={editorRef}
             value={state.config}
             label={t("config.title")}
+            issues={graph.issues}
             onChange={(config) => dispatch({ type: "config/set", config, origin: "session" })}
           />
         </ConfigPanel>
         {canvasColumn}
         <DetailPanel
           trace={trace}
+          request={state.request}
           graph={graph}
           selection={state.selection}
+          collapsed={state.rightCollapsed}
+          previewAlternativeIndex={state.previewAlternativeIndex}
+          onToggle={() => dispatch({ type: "panel/right", collapsed: !state.rightCollapsed })}
           onStep={selectStep}
           onJump={focusLine}
+          onSelectIssue={selectRelated}
+          onPreviewAlternative={(index) => dispatch({ type: "trace/previewAlternative", index })}
           onCopy={(text) => void copy(text)}
         />
       </div>
       <ExportDialog
         open={exportOpen}
-        secretWarning={graph.issues.some((issue) => issue.messageKey === "secret.embeddedCredential")}
+        format={exportFormat}
+        secretWarning={hasSecretWarning}
         includeDirectives={includeDirectives}
         includeTrace={includeTrace}
+        redact={redactExport}
+        onFormatChange={setExportFormat}
         onToggleDirectives={() => setIncludeDirectives((value) => !value)}
         onToggleTrace={() => setIncludeTrace((value) => !value)}
-        onConfirm={doExportJson}
+        onToggleRedact={() => setRedactExport((value) => !value)}
+        onConfirm={() => void doExportConfirm()}
         onClose={() => setExportOpen(false)}
       />
-      <div className="sr-only" role="status" aria-live="polite">
-        {state.status}
-      </div>
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <Toast message={state.status} onDismiss={() => dispatch({ type: "status", status: "" })} />
     </div>
   );
 }

@@ -10,10 +10,10 @@ import ReactFlow, {
   type OnNodesChange
 } from "reactflow";
 import "reactflow/dist/style.css";
-import { Maximize2, Minimize, RefreshCcw, RefreshCw } from "lucide-react";
-import { useI18n } from "../i18n/react";
+import { FileCode2, Maximize2, Minimize, RefreshCcw, RefreshCw } from "lucide-react";
+import { useI18n } from "../i18n/useI18n";
 import type { TopologyGraph, TopologyNode } from "../engine";
-import { toFlowElements, type FlowData, type LayoutDirection } from "../graph/graphLayout";
+import { toFlowElements, type FlowData, type FlowHighlight, type LayoutDirection } from "../graph/graphLayout";
 import { LaneGroup } from "./LaneGroup";
 import { NginxNode } from "./NginxNode";
 import { FlowEdge } from "./FlowEdge";
@@ -27,9 +27,10 @@ export interface TopologyCanvasProps {
   layout: LayoutDirection;
   selectedNodeId?: string;
   selectedEdgeId?: string;
-  highlight: { nodeIds: string[]; edgeIds: string[]; active: boolean };
+  highlight: FlowHighlight;
   updating: boolean;
   canvasFocused: boolean;
+  fitTrigger: number;
   positions: Record<string, { x: number; y: number }>;
   onSelectNode: (node: TopologyNode) => void;
   onSelectEdge: (edgeId: string) => void;
@@ -37,6 +38,7 @@ export interface TopologyCanvasProps {
   onRotate: () => void;
   onFocus: (focused: boolean) => void;
   onMove: (position: { id: string; x: number; y: number }) => void;
+  onLoadSample: () => void;
 }
 
 /**
@@ -52,13 +54,15 @@ export function TopologyCanvas({
   highlight,
   updating,
   canvasFocused,
+  fitTrigger,
   positions,
   onSelectNode,
   onSelectEdge,
   onClearSelection,
   onRotate,
   onFocus,
-  onMove
+  onMove,
+  onLoadSample
 }: TopologyCanvasProps) {
   const { t } = useI18n();
   const { fitView } = useReactFlow();
@@ -97,7 +101,7 @@ export function TopologyCanvas({
 
   const fit = useCallback(() => fitView({ padding: 0.16, duration: 300 }), [fitView]);
 
-  // Keyboard `F`, layout rotation and focus mode refit the view from outside React Flow.
+  // Keyboard `F` (via fitTrigger or `ngui-fit`), layout rotation and focus mode refit the view.
   useEffect(() => {
     const element = containerRef.current;
     if (!element) return;
@@ -107,7 +111,7 @@ export function TopologyCanvas({
       element.removeEventListener("ngui-fit", fit);
       window.clearTimeout(timer);
     };
-  }, [fit, layout, canvasFocused]);
+  }, [fit, layout, canvasFocused, fitTrigger]);
 
   return (
     <main
@@ -116,72 +120,83 @@ export function TopologyCanvas({
       aria-label={t("canvas.title")}
       aria-busy={updating}
     >
-      <ReactFlow
-        nodes={nodes}
-        edges={elements.edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        fitView
-        minZoom={0.15}
-        maxZoom={1.8}
-        onlyRenderVisibleElements={nodes.length > 300}
-        onNodesChange={onNodesChange}
-        onNodeClick={(_, node) => {
-          const data = node.data as FlowData;
-          if (data.node) onSelectNode(data.node);
-        }}
-        onEdgeClick={(_, edge) => onSelectEdge((edge.data as FlowData).edge?.id ?? edge.id)}
-        onPaneClick={onClearSelection}
-        onNodeDragStop={(_, node) => onMove({ id: node.id, x: node.position.x, y: node.position.y })}
-      >
-        <Background gap={28} size={1} />
-        <MiniMap
-          pannable
-          zoomable
-          ariaLabel={`${t("canvas.title")} minimap`}
-          nodeColor={(node) => {
-            switch (node.type) {
-              case "entry":
-                return "var(--node-entry)";
-              case "server":
-                return "var(--node-server)";
-              case "route":
-                return "var(--node-route)";
-              case "variable":
-                return "var(--node-variable)";
-              case "target":
-                return "var(--node-target)";
-              case "laneGroup":
-                return "transparent";
-              default:
-                return "var(--node-upstream)";
-            }
+      {graph.nodes.length === 0 ? (
+        <div className="canvas-empty">
+          <FileCode2 size={36} aria-hidden="true" />
+          <h2>{t("canvas.emptyTitle")}</h2>
+          <p>{t("canvas.emptyBody")}</p>
+          <button type="button" className="canvas-empty__action" onClick={onLoadSample}>
+            {t("canvas.emptyLoadExample")}
+          </button>
+        </div>
+      ) : (
+        <ReactFlow
+          nodes={nodes}
+          edges={elements.edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          fitView
+          minZoom={0.15}
+          maxZoom={1.8}
+          onlyRenderVisibleElements={nodes.length > 300}
+          onNodesChange={onNodesChange}
+          onNodeClick={(_, node) => {
+            const data = node.data as FlowData;
+            if (data.node) onSelectNode(data.node);
           }}
-          nodeStrokeColor="transparent"
-        />
-        <Controls showInteractive={false}>
-          <ControlButton title={t("canvas.rotate")} onClick={onRotate}>
-            <RefreshCw size={16} aria-hidden="true" />
-          </ControlButton>
-          <ControlButton title={t("canvas.fit")} onClick={fit}>
-            <RefreshCcw size={16} aria-hidden="true" />
-          </ControlButton>
-        </Controls>
-        <Panel position="top-right" className="canvas-actions">
-          <button
-            type="button"
-            aria-label={canvasFocused ? t("canvas.showPanels") : t("canvas.focus")}
-            aria-pressed={canvasFocused}
-            title={canvasFocused ? t("canvas.showPanels") : t("canvas.focus")}
-            onClick={() => onFocus(!canvasFocused)}
-          >
-            {canvasFocused ? <Minimize size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
-          </button>
-          <button type="button" aria-label={t("canvas.clear")} title={t("canvas.clear")} onClick={onClearSelection}>
-            <RefreshCcw size={16} aria-hidden="true" />
-          </button>
-        </Panel>
-      </ReactFlow>
+          onEdgeClick={(_, edge) => onSelectEdge((edge.data as FlowData).edge?.id ?? edge.id)}
+          onPaneClick={onClearSelection}
+          onNodeDragStop={(_, node) => onMove({ id: node.id, x: node.position.x, y: node.position.y })}
+        >
+          <Background gap={28} size={1} />
+          <MiniMap
+            pannable
+            zoomable
+            ariaLabel={t("canvas.minimap")}
+            nodeColor={(node) => {
+              if (node.type === "laneGroup") return "transparent";
+              const topoType = (node.data as FlowData | undefined)?.node?.type;
+              switch (topoType) {
+                case "entry":
+                  return "var(--node-entry)";
+                case "server":
+                  return "var(--node-server)";
+                case "route":
+                  return "var(--node-route)";
+                case "variable":
+                  return "var(--node-variable)";
+                case "target":
+                  return "var(--node-target)";
+                default:
+                  return "var(--node-upstream)";
+              }
+            }}
+            nodeStrokeColor="transparent"
+          />
+          <Controls showInteractive={false}>
+            <ControlButton title={t("canvas.rotate")} aria-label={t("canvas.rotate")} onClick={onRotate}>
+              <RefreshCw size={16} aria-hidden="true" />
+            </ControlButton>
+            <ControlButton title={t("canvas.fit")} aria-label={t("canvas.fit")} onClick={fit}>
+              <RefreshCcw size={16} aria-hidden="true" />
+            </ControlButton>
+          </Controls>
+          <Panel position="top-right" className="canvas-actions">
+            <button
+              type="button"
+              aria-label={canvasFocused ? t("canvas.showPanels") : t("canvas.focus")}
+              aria-pressed={canvasFocused}
+              title={canvasFocused ? t("canvas.showPanels") : t("canvas.focus")}
+              onClick={() => onFocus(!canvasFocused)}
+            >
+              {canvasFocused ? <Minimize size={16} aria-hidden="true" /> : <Maximize2 size={16} aria-hidden="true" />}
+            </button>
+            <button type="button" aria-label={t("canvas.clear")} title={t("canvas.clear")} onClick={onClearSelection}>
+              <RefreshCcw size={16} aria-hidden="true" />
+            </button>
+          </Panel>
+        </ReactFlow>
+      )}
       {updating ? (
         <div className="topology-progress" role="status">
           {t("canvas.updating")}

@@ -1,19 +1,40 @@
-/* Request bar: the command line above the canvas. */
+/* Request bar: the command line above the canvas, with method, headers & assumptions drawer. */
+
+.request-bar-wrap {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
 
 .request-bar {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
 }
 
 .request-bar__icon {
   display: inline-flex;
   color: var(--accent);
+}
+
+.request-bar__method {
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--button);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: var(--fs-code);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.request-bar__method:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .request-bar__input {
@@ -58,6 +79,32 @@
   font-variant-numeric: tabular-nums;
 }
 
+.request-options-toggle {
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: var(--fs-control);
+}
+
+.request-options-toggle.is-active {
+  border-color: color-mix(in srgb, var(--accent-2) 55%, var(--line));
+  color: var(--accent-2);
+}
+
+.request-options-toggle__badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-2);
+  color: #ffffff;
+  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .request-live {
   min-height: 30px;
   padding: 0 10px;
@@ -83,4 +130,130 @@
 
 .request-hint.is-invalid {
   color: var(--danger);
+}
+
+.request-drawer {
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-2) 72%, var(--panel));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 18px;
+  align-items: start;
+}
+
+.request-drawer__section {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.request-drawer__section strong {
+  font-size: var(--fs-meta);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.request-drawer__header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.request-drawer__presets {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.request-drawer__presets button {
+  min-height: 22px;
+  padding: 0 7px;
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+
+.request-headers-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.request-headers-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--button);
+  font-size: var(--fs-meta);
+}
+
+.request-headers-list button {
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+
+.request-header-form {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(130px, 1.4fr) auto;
+  gap: 6px;
+}
+
+.request-header-form input {
+  height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--button);
+  color: var(--text);
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: var(--fs-meta);
+}
+
+.request-header-form button {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+}
+
+.request-fs-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.request-fs-group button {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: var(--fs-meta);
+  color: var(--muted);
+}
+
+.request-fs-group button.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--panel-2) 84%, var(--accent) 16%);
+}
+
+@media (max-width: 900px) {
+  .request-bar__preview,
+  .request-options-toggle__label {
+    display: none;
+  }
+
+  .request-drawer {
+    grid-template-columns: 1fr;
+  }
 }
