@@ -87,6 +87,12 @@ export function matchesRegex(compiled: CompiledRegex, input: string): boolean | 
   return compiled.regex.test(input);
 }
 
+/** `undefined` when not evaluable, `null` on no match, or the `RegExpExecArray` with captures. */
+export function execRegex(compiled: CompiledRegex, input: string): RegExpExecArray | null | undefined {
+  if (!compiled.regex) return undefined;
+  return compiled.regex.exec(input);
+}
+
 export function translatePcre(pattern: string): Translation {
   let out = "";
   let flags = "";
@@ -368,8 +374,14 @@ export function detectRiskyRegex(source: string): boolean {
     if (char !== ")" || open.length === 0) continue;
 
     const start = open.pop() as number;
-    if (isUnboundedQuantifier(source, index + 1) && hasUnboundedQuantifier(source.slice(start + 1, index))) return true;
+    const body = source.slice(start + 1, index);
+    if (isUnboundedQuantifier(source, index + 1)) {
+      if (hasUnboundedQuantifier(body) || hasOverlappingAlternation(body)) return true;
+    }
   }
+
+  // Multiple adjacent unbounded wildcards (e.g. `.*.*=`, `.+.+`) can backtrack quadratically.
+  if (hasAdjacentWildcards(source)) return true;
 
   return false;
 }
@@ -386,8 +398,76 @@ function skipClass(source: string, start: number) {
 
 function isUnboundedQuantifier(source: string, index: number) {
   if (source[index] === "*" || source[index] === "+") return true;
-  const bounded = source.slice(index).match(/^\{(\d+)(,(\d*)?)?\}/);
-  return Boolean(bounded && bounded[2] !== undefined);
+  const bounded = source.slice(index).match(/^\{(\d+)(,(\d*))?\}/);
+  // `{m,}` has an open upper bound; `{m}` and `{m,n}` are bounded.
+  return Boolean(bounded && bounded[2] !== undefined && !bounded[3]);
+}
+
+function hasOverlappingAlternation(body: string): boolean {
+  const cleaned = body.replace(/^\?(?::|<[^>]+>|P<[^>]+>)/, "");
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (let index = 0; index < cleaned.length; index += 1) {
+    const char = cleaned[index];
+    if (char === "\\") {
+      current += char + (cleaned[index + 1] ?? "");
+      index += 1;
+      continue;
+    }
+    if (char === "[") {
+      const end = skipClass(cleaned, index);
+      current += cleaned.slice(index, end + 1);
+      index = end;
+      continue;
+    }
+    if (char === "(") depth += 1;
+    else if (char === ")") depth = Math.max(0, depth - 1);
+    else if (char === "|" && depth === 0) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  if (parts.length < 2) return false;
+  for (let i = 0; i < parts.length; i += 1) {
+    const a = parts[i];
+    if (!a) return true;
+    for (let j = i + 1; j < parts.length; j += 1) {
+      const b = parts[j];
+      if (!b) return true;
+      if (a === b || a.startsWith(b) || b.startsWith(a)) return true;
+    }
+  }
+  return false;
+}
+
+function hasAdjacentWildcards(source: string): boolean {
+  let sawWildcard = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (char === "\\") {
+      sawWildcard = false;
+      index += 1;
+      continue;
+    }
+    if (char === "[") {
+      sawWildcard = false;
+      index = skipClass(source, index);
+      continue;
+    }
+    if (char === "." && (source[index + 1] === "*" || source[index + 1] === "+")) {
+      if (sawWildcard) return true;
+      sawWildcard = true;
+      index += 1;
+      if (source[index + 1] === "?") index += 1;
+      continue;
+    }
+    sawWildcard = false;
+  }
+  return false;
 }
 
 function hasUnboundedQuantifier(body: string) {

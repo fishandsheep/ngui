@@ -88,6 +88,10 @@ export interface ParsedSource {
 }
 
 export const MAX_NESTING_DEPTH = 128;
+export const MAX_SOURCE_LENGTH = 5_000_000;
+export const MAX_TOKENS = 250_000;
+
+const OPAQUE_LUA_BLOCK = /_by_lua_block$/;
 
 const FILE_MARKER = /^#\s*configuration file\s+(.+?):\s*$/;
 const NGINX_DIAGNOSTIC =
@@ -98,7 +102,7 @@ export function isBlock(node: NginxNode): node is NginxBlock {
 }
 
 export function parseNginxConfig(source: string): ParsedSource {
-  const { tokens, errors, diagnostics, files } = tokenize(source);
+  const { tokens, errors, diagnostics, files, truncated: tokenTruncated } = tokenize(source);
   const root: NginxBlock = {
     id: "root",
     name: "root",
@@ -108,7 +112,7 @@ export function parseNginxConfig(source: string): ParsedSource {
     raw: "root"
   };
   const stack: NginxBlock[] = [root];
-  let truncated = false;
+  let truncated = tokenTruncated;
   let index = 0;
 
   while (index < tokens.length && !truncated) {
@@ -161,8 +165,27 @@ export function parseNginxConfig(source: string): ParsedSource {
         truncated = true;
         break;
       }
-      parent.children.push({ ...node, children: [] });
-      stack.push(parent.children[parent.children.length - 1] as NginxBlock);
+      const newBlock: NginxBlock = { ...node, children: [] };
+      parent.children.push(newBlock);
+      if (OPAQUE_LUA_BLOCK.test(first.value)) {
+        // Inline OpenResty Lua blocks contain Lua syntax rather than `;`-terminated nginx directives.
+        let depth = 1;
+        let cursor = statement.nextIndex;
+        while (cursor < tokens.length && depth > 0) {
+          if (tokens[cursor].type === "braceOpen") depth += 1;
+          else if (tokens[cursor].type === "braceClose") {
+            depth -= 1;
+            if (depth === 0) newBlock.close = tokens[cursor].loc;
+          }
+          cursor += 1;
+        }
+        if (depth > 0) {
+          errors.push({ code: "parse.unclosedBlock", params: { directive: newBlock.name }, loc: newBlock.loc });
+        }
+        index = cursor;
+        continue;
+      }
+      stack.push(newBlock);
     } else {
       parent.children.push(node);
     }
@@ -285,6 +308,8 @@ function tokenize(source: string) {
   const errors: ParseError[] = [];
   const diagnostics: NginxDiagnostic[] = [];
   const files: SourceFile[] = [];
+  const limit = Math.min(source.length, MAX_SOURCE_LENGTH);
+  let truncated = source.length > MAX_SOURCE_LENGTH;
   let index = 0;
   let line = 1;
   let column = 1;
@@ -308,14 +333,32 @@ function tokenize(source: string) {
     }
   };
 
-  while (index < source.length) {
+  const hasClosingQuote = (from: number, quoteChar: string): boolean => {
+    let cursor = from;
+    while (cursor < limit) {
+      const ch = source[cursor];
+      if (ch === "\\" && cursor + 1 < limit) {
+        cursor += 2;
+        continue;
+      }
+      if (ch === quoteChar) return true;
+      cursor += 1;
+    }
+    return false;
+  };
+
+  while (index < limit) {
+    if (tokens.length >= MAX_TOKENS) {
+      truncated = true;
+      break;
+    }
     const char = source[index];
 
     if (atLineStart && source.startsWith("nginx:", index)) {
       // Status lines such as `nginx: [emerg] ...` that terminals interleave with the dump.
       const start = index;
       const startLine = line;
-      while (index < source.length && source[index] !== "\n") advance(source[index]);
+      while (index < limit && source[index] !== "\n") advance(source[index]);
       const match = source.slice(start, index).trim().match(NGINX_DIAGNOSTIC);
       if (match?.groups) {
         const body = match.groups.text;
@@ -341,7 +384,7 @@ function tokenize(source: string) {
     if (char === "#") {
       const start = index;
       const markerLine = line;
-      while (index < source.length && source[index] !== "\n") advance(source[index]);
+      while (index < limit && source[index] !== "\n") advance(source[index]);
       const marker = source.slice(start, index).match(FILE_MARKER);
       if (marker) {
         file = marker[1];
@@ -376,26 +419,30 @@ function tokenize(source: string) {
     const startIndex = index;
     let value = "";
     let quote: string | null = null;
+    let quoteCanSpanLines = false;
     let quoted = false;
     let unclosed = false;
 
-    while (index < source.length) {
+    while (index < limit) {
       const current = source[index];
       if (quote) {
-        if (current === "\\" && index + 1 < source.length) {
-          value += current;
+        if (current === "\\" && index + 1 < limit) {
+          const next = source[index + 1];
           advance(current);
-          value += source[index];
-          advance(source[index]);
+          advance(next);
+          // nginx unescapes `\"`, `\'`, `\\` inside quoted strings while preserving regex escapes like `\.` and `\d`.
+          if (next === quote || next === "\\") value += next;
+          else value += `\\${next}`;
           continue;
         }
         if (current === quote) {
           advance(current);
           quote = null;
+          quoteCanSpanLines = false;
           continue;
         }
-        if (current === "\n") {
-          // Report the problem locally instead of swallowing the rest of the file into one token.
+        if (current === "\n" && !quoteCanSpanLines) {
+          // Report an unclosed quote locally instead of swallowing the rest of the file into one token.
           unclosed = true;
           break;
         }
@@ -409,10 +456,12 @@ function tokenize(source: string) {
         quoted = true;
         quote = current;
         advance(current);
+        quoteCanSpanLines = hasClosingQuote(index, quote);
         continue;
       }
 
-      if (/\s/.test(current) || current === "{" || current === "}" || current === ";" || current === "#") break;
+      // In nginx, `#` only starts a comment at token start, never mid-word (e.g. URLs with `#fragment`).
+      if (/\s/.test(current) || current === "{" || current === "}" || current === ";") break;
 
       value += current;
       advance(current);
@@ -426,5 +475,5 @@ function tokenize(source: string) {
       tokens.push({ type: "word", value, loc: loc(startLine, startColumn), start: startIndex, end: index });
   }
 
-  return { tokens, errors, diagnostics, files };
+  return { tokens, errors, diagnostics, files, truncated };
 }
