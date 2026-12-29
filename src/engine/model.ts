@@ -624,3 +624,33 @@ export function inheritedDirectives(scope: NginxBlock | undefined, name: string,
   }
   return http ? childDirectives(http, name) : [];
 }
+
+/** Resolve innermost-first scopes with recursively inherited add_header_inherit (nginx 1.29.3+). */
+export function resolveAddHeaders(chain: NginxBlock[]) {
+  let mode = "on";
+  let effective: NginxDirective[] = [];
+  let droppedInherited: string[] = [];
+  let droppedAt: NginxBlock | undefined;
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const scope = chain[i];
+    mode = childDirectives(scope, "add_header_inherit")[0]?.args[0]?.toLowerCase() ?? mode;
+    const local = childDirectives(scope, "add_header");
+    if (mode === "merge") {
+      effective = [...local, ...effective];
+    } else if (mode === "off" || local.length) {
+      const names = new Map<string, string>();
+      for (const directive of effective) {
+        const name = directive.args[0];
+        if (name && !names.has(name.toLowerCase())) names.set(name.toLowerCase(), name);
+      }
+      droppedAt = scope;
+      droppedInherited = [...names.values()];
+      effective = local;
+    }
+    if (local.length) {
+      const declared = new Set(local.map((directive) => directive.args[0]?.toLowerCase()));
+      droppedInherited = droppedInherited.filter((name) => !declared.has(name.toLowerCase()));
+    }
+  }
+  return { effective, droppedInherited, droppedAt };
+}

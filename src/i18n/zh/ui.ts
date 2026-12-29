@@ -158,6 +158,11 @@ export const uiZh: Partial<Record<MessageKey, MessageTemplate>> = {
   "route.staticAutoindex": "已开启目录列表",
   "route.redirectTarget": "Location 目标",
   "route.responseBody": "响应内容",
+  "route.responseHeaders": "生效响应头（add_header）",
+  "route.responseHeaderAlways": "always",
+  "route.responseHeader2xx3xx": "仅部分 2xx/3xx 状态码",
+  "route.responseHeaderOmitted": "{status} 时省略",
+  "route.responseHeadersDropped": "被覆盖丢失的继承响应头：{headers}",
 
   // --- Details panel ---------------------------------------------------------------------
   "details.title": "详情",

@@ -31,12 +31,12 @@ The current line is `v0.2.0-beta.1`. It targets current desktop Chrome, Firefox,
 ## What it does
 
 - **Request tracing, not form-filling.** One input takes any request: full URL, `host:port/path`, or a bare path — paired with an HTTP method selector, expandable custom request headers (with one-click WebSocket, `X-Forwarded-Proto`, and `Authorization` presets), and interactive filesystem assumption toggles (`auto` / `file exists` / `file missing`). Live tracing stays active as you edit without overwriting your request.
-- **Step-by-step traces with evidence.** Every step cites the configuration line it comes from, states _why_ the server or location matched, and shows what the backend receives (including protocol, balancing method, WebSocket upgrade status, effective `proxy_set_header` table, and one-click `curl` copy). Confidence is stated per trace (`high` / `medium` / `low`), with clickable alternative branch previews for `if` blocks and filesystem assumptions.
+- **Step-by-step traces with evidence.** Every step cites the configuration line it comes from, states _why_ the server or location matched, and shows what the backend receives (including protocol, balancing method, WebSocket upgrade status, effective `proxy_set_header` table, predicted `add_header` response headers by status and inheritance mode (including `add_header_inherit on|off|merge` since Nginx 1.29.3), and one-click `curl` copy). Confidence is stated per trace (`high` / `medium` / `low`), with clickable alternative branch previews for `if` blocks and filesystem assumptions.
 - **A real matching engine.** Multi-file `nginx -T` include resolution, dual-stack IPv4/IPv6 listeners, exact → longest-prefix (`^~` aware) → first-regex-per-level location precedence with regex captures (`$1`, `(?<name>...)`), server-name order (exact → leading wildcard → trailing wildcard → regex), `try_files` precontent phase before `fastcgi_pass`/`proxy_pass`, braced `${var}` interpolation, prefix-vs-URI `proxy_pass` replacement, `error_page` bare `=` status adoption, standalone `allow`/`deny` and `limit_except` (`GET` implies `HEAD`).
 - **PCRE honesty.** Regexes are translated from PCRE to JavaScript where the translation is sound. Possessive quantifiers, atomic groups, scoped inline flags, and other browser-irreproducible constructs are reported as _unknown_, never silently approximated or treated as "no match". Patterns with catastrophic backtracking potential are flagged, and worker timeouts return a structured timeout trace without blocking the UI thread.
-- **50+ configuration & Gixy-class security checks.** Parse errors, nginx self-test diagnostics, semantic checks, and security checks (CRLF / HTTP response splitting, SSRF via client-controlled `proxy_pass`, `Host` spoofing via `$http_host`, `alias` path traversal, `add_header` & `proxy_set_header` inheritance wipes, `allow` without `deny all`, location `if` hazards, `merge_slashes off`, `keepalive` without HTTP/1.1, embedded credentials…) appear in one filterable, searchable list wired to gutter markers, editor lines, and canvas highlights.
+- **60+ configuration & Gixy-class security checks.** Parse errors, nginx self-test diagnostics, semantic checks, and security checks (CRLF / HTTP response splitting, SSRF via client-controlled `proxy_pass`, `Host` spoofing via `$http_host`, `alias` path traversal, `add_header` & `proxy_set_header` inheritance wipes, insecure CORS origin regexes & credentials combinations, `valid_referers none`, `autoindex on`, deprecated `listen ... http2`, `allow` without `deny all`, location `if` hazards, `merge_slashes off`, `keepalive` without HTTP/1.1, embedded credentials…) appear in one filterable, localized full-text searchable list wired to gutter markers, editor lines, and canvas highlights.
 - **A topology worth reading.** React Flow canvas with L7 HTTP, L4 Stream, and unlinked-definition lanes, parallel edge curving, zoom, color-coded minimap, drag-to-rearrange, layout rotation, search with match highlighting, and lane-scoped dimming of everything off the traced route.
-- **Exports you control.** Export JSON (`schemaVersion: 2`), full-bounds PNG, Markdown diagnostic reports, or Mermaid diagrams — with opt-in source directives/traces, one-click hostname/IP/credential redaction, and a credential warning before anything leaves the browser.
+- **Exports you control.** Export JSON (`schemaVersion: 2`), full-bounds PNG, bilingual English/Chinese Markdown diagnostic reports, or Mermaid diagrams — with opt-in source directives/traces, one-click redaction of hostnames, IPv4/IPv6 addresses, sensitive headers, `set` secrets, and URL/query tokens, and a credential warning before anything leaves the browser.
 - **Editor productivity & accessibility.** XSS-safe syntax highlighting, error/warning gutter markers, built-in `Ctrl+F` find bar, `nginx -T` multi-file jump menu, WCAG 2.1 AA contrast in both dark and light themes, keyboard shortcuts modal (`?`), visible status toasts, guided tour, and full English/Chinese UI.
 
 ## Keyboard
@@ -53,8 +53,10 @@ The current line is `v0.2.0-beta.1`. It targets current desktop Chrome, Firefox,
 
 ## Quick start
 
+Use Node 24 (see `.nvmrc`):
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -67,7 +69,7 @@ Then open the printed local address — usually <http://localhost:5173/>.
 3. Trace requests from the request bar above the canvas — live tracing follows your edits as you type.
 4. Click issues to jump to the source line; click nodes, edges, or trace steps to see the evidence behind them.
 5. Search for servers, upstreams, backends, or directives; drag nodes to rearrange; rotate the layout when it suits the graph.
-6. Export a PNG or JSON when you need to share or file the result.
+6. Export JSON, PNG, a bilingual Markdown report, or Mermaid when you need to share or file the result.
 
 ## Supported nginx concepts
 

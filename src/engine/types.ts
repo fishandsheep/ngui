@@ -116,6 +116,21 @@ export interface StaticExpectation {
   autoindex: boolean;
 }
 
+export interface ResponseHeaderEntry {
+  name: string;
+  value: string;
+  always: boolean;
+  /** True when the trace has a known status outside 2xx/3xx default codes and `always` is omitted. */
+  omittedForStatus: boolean;
+}
+
+export interface ResponseHeadersExpectation {
+  /** `add_header` directives in effect after applying inheritance rules. */
+  effective: ResponseHeaderEntry[];
+  /** Ancestor `add_header` names dropped by inheritance rules. */
+  droppedInherited: string[];
+}
+
 export interface RouteOutcome {
   kind: OutcomeKind;
   /** Status nginx is expected to send, when it follows from the configuration. */
@@ -130,6 +145,7 @@ export interface RouteOutcome {
   conditional?: Message;
   proxy?: ProxyExpectation;
   static?: StaticExpectation;
+  responseHeaders?: ResponseHeadersExpectation;
 }
 
 export type ServerSelectionReason =

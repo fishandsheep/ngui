@@ -51,6 +51,9 @@ export const engineEn = {
   "server.duplicateServerName.suggestion": "Keep one server per name and listen socket.",
   "server.listen443WithoutSsl": "`listen {value}` uses port 443 without `ssl`.",
   "server.listen443WithoutSsl.suggestion": "Add `ssl`, or move this server to another port.",
+  "server.deprecatedListenHttp2": "`listen {value}` enables `http2` inline, which is deprecated since nginx 1.25.1.",
+  "server.deprecatedListenHttp2.suggestion":
+    "Remove `http2` from `listen` and use the standalone `http2 on;` directive instead.",
   "server.sslMissingCertificate":
     "`listen {listen}` enables `ssl` but no `ssl_certificate` is defined; nginx refuses to start.",
   "server.sslMissingCertificate.suggestion":
@@ -99,8 +102,7 @@ export const engineEn = {
     "`alias {alias}` ends with `/` but location `{path}` does not; a request to `{path}../` can escape the directory.",
   "location.aliasTraversal.suggestion":
     "Give the location a trailing slash, or use `root` when the location equals the last path segment.",
-  "location.addHeaderOverrides":
-    "`add_header` in location `{path}` replaces all inherited headers, dropping {headers}.",
+  "location.addHeaderOverrides": "Location `{path}` drops inherited security headers {headers}.",
   "location.addHeaderOverrides.suggestion": "Repeat the security headers inside this location.",
   "location.proxySetHeaderOverrides":
     "`proxy_set_header` in location `{path}` replaces all inherited proxy headers, dropping {headers}.",
@@ -169,6 +171,21 @@ export const engineEn = {
     "`merge_slashes off` disables slash normalization; `//admin` can bypass prefix locations such as `location /admin`.",
   "security.mergeSlashesOff.suggestion":
     "Keep `merge_slashes on` (the default) unless an upstream explicitly requires raw repeated slashes.",
+  "security.insecureCorsRegex":
+    "CORS/origin regex `{pattern}` on `{variable}` is unanchored or contains an unescaped dot, allowing lookalike origins to bypass validation.",
+  "security.insecureCorsRegex.suggestion":
+    "Anchor both ends with `^` and `$` and escape literal dots (`\\.`) — for example `^https://example\\.com$`.",
+  "security.insecureCorsCredentials":
+    "`Access-Control-Allow-Origin {origin}` is combined with `Access-Control-Allow-Credentials true`, which is rejected by browsers for `*` or exposes authenticated responses to arbitrary origins.",
+  "security.insecureCorsCredentials.suggestion":
+    "Validate `$http_origin` against a strict allowlist (via `map`) before reflecting it with credentials.",
+  "security.validReferersNone":
+    "`valid_referers` allows `none`, so requests without a `Referer` header bypass the restriction.",
+  "security.validReferersNone.suggestion":
+    "Remove `none` if the endpoint relies on `valid_referers` for hotlink or CSRF protection.",
+  "security.autoindexOn": "`autoindex on` exposes directory listings when no index file matches.",
+  "security.autoindexOn.suggestion":
+    "Disable `autoindex` (`autoindex off;`) unless public directory browsing is explicitly intended.",
 
   // --- TLS and secrets ------------------------------------------------------------------
   "tls.insecureProtocols": "`ssl_protocols` enables {protocols}.",

@@ -1,3 +1,5 @@
+import type { ResponseHeaderEntry } from "../engine/types";
+import type { Message } from "../i18n/types";
 import type { Confidence, SourceLocation } from "../engine";
 import type { MessageKey, MessageParams } from "../i18n/types";
 
@@ -19,3 +21,9 @@ export const CONFIDENCE_HELP_KEYS: Record<Confidence, MessageKey> = {
   medium: "route.confidenceHelp.medium",
   low: "route.confidenceHelp.low"
 };
+
+export function responseHeaderFlag(entry: ResponseHeaderEntry, status?: number): Message | undefined {
+  if (entry.always) return { key: "route.responseHeaderAlways" };
+  if (status === undefined) return { key: "route.responseHeader2xx3xx" };
+  if (entry.omittedForStatus) return { key: "route.responseHeaderOmitted", params: { status } };
+}

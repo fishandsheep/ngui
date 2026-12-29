@@ -13,7 +13,7 @@ import type {
 } from "../engine";
 import { buildCurlCommand } from "../lib/export";
 import { MessageText, SourceChip } from "../lib/format";
-import { CONFIDENCE_HELP_KEYS, CONFIDENCE_KEYS, locationText } from "../lib/formatHelpers";
+import { CONFIDENCE_HELP_KEYS, CONFIDENCE_KEYS, locationText, responseHeaderFlag } from "../lib/formatHelpers";
 
 interface DetailPanelProps {
   trace?: RouteTrace;
@@ -195,6 +195,7 @@ function RouteResult({
           <code className="outcome-card__value">{trace.outcome.body}</code>
         </div>
       ) : null}
+      {trace.outcome.responseHeaders ? <ResponseHeadersOutcome trace={trace} /> : null}
 
       <div className="route-trace" aria-label={t("route.trace")}>
         <h3>{t("route.trace")}</h3>
@@ -342,6 +343,42 @@ function ProxyOutcome({ trace }: { trace: RouteTrace }) {
             ))}
           </ul>
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ResponseHeadersOutcome({ trace }: { trace: RouteTrace }) {
+  const { t, message } = useI18n();
+  const headers = trace.outcome.responseHeaders;
+  if (!headers) return null;
+
+  return (
+    <div className="outcome-card response-headers-card">
+      <span className="outcome-card__label">{t("route.responseHeaders")}</span>
+      <ul className="response-headers-list">
+        {headers.effective.map((entry, idx) => {
+          const flag = responseHeaderFlag(entry, trace.outcome.status);
+          return (
+            <li key={`${entry.name}-${idx}`} className={entry.omittedForStatus ? "is-omitted" : ""}>
+              <code>
+                {entry.name}: {entry.value}
+              </code>
+              {flag && (
+                <span className="response-headers-list__flags">
+                  <span className={entry.omittedForStatus ? "proxy-badge proxy-badge--warn" : "proxy-badge"}>
+                    {message(flag)}
+                  </span>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {headers.droppedInherited.length > 0 ? (
+        <p className="response-headers-dropped">
+          {t("route.responseHeadersDropped", { headers: headers.droppedInherited.join(", ") })}
+        </p>
       ) : null}
     </div>
   );

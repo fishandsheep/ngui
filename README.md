@@ -31,12 +31,12 @@ Nginx UI Topology 是一个本地优先的 Web 工具，用于理解 nginx 的�
 ## 它能做什么
 
 - **请求追踪，而不是填表单。** 一个输入框接受任何形式的请求：完整 URL、`host:port/path` 或裸路径，并支持 HTTP 方法选择、自定义请求头抽屉（含 WebSocket、`X-Forwarded-Proto`、`Authorization` 一键预设）以及文件系统存在性假设切换（自动双分支 / 假设存在 / 假设不存在）。编辑配置时实时追踪保持开启，且不会覆盖你手动输入的请求。
-- **带证据的逐步追踪。** 每一步都标注来源配置行，说明 server 或 location *为什么*命中，并展示后端实际收到的请求（含协议、负载均衡算法、WebSocket 升级标识、生效的 `proxy_set_header` 列表与一键复制 `curl` 命令）。每次追踪都标注置信度（`high` / `medium` / `low`），支持点击预览 `if` 与文件系统备选分支。
+- **带证据的逐步追踪。** 每一步都标注来源配置行，说明 server 或 location *为什么*命中，并展示后端实际收到的请求（含协议、负载均衡算法、WebSocket 升级标识、生效的 `proxy_set_header` 列表、按状态码预测的 `add_header` 响应头及继承丢失情况（支持 Nginx 1.29.3 起的 `add_header_inherit on|off|merge`），以及一键复制 `curl` 命令）。每次追踪都标注置信度（`high` / `medium` / `low`），支持点击预览 `if` 与文件系统备选分支。
 - **真正的匹配引擎。** 多文件 `nginx -T` `include` 上下文解析、双栈 IPv4/IPv6 监听、location 优先级（精确 → 最长前缀（`^~` 语义）→ 逐级首个正则，含正则捕获 `$1` / `(?<name>...)`）、server_name 顺序、`try_files` 预内容阶段优先于 `fastcgi_pass`/`proxy_pass`、`${var}` 花括号变量插值、`error_page` 裸 `=` 状态码继承、独立 `allow`/`deny` 与 `limit_except`（`GET` 自动允许 `HEAD`）。
 - **对 PCRE 诚实。** 仅翻译语义等价的 PCRE 语法；占有量词、原子分组、局部内联标志等浏览器无法忠实还原的构造会被报告为*未知*，绝不静默近似或当作"不匹配"。存在灾难性回溯风险的模式会被标记；Worker 超时直接返回超时追踪结果，绝不阻塞主线程。
-- **50+ 配置与 Gixy 级安全检查。** 解析错误、nginx 自检报告、语义检查与安全检查（CRLF / HTTP 响应拆分、客户端可控 `proxy_pass` SSRF、`$http_host` 主机头伪造、`alias` 目录穿越、`add_header`/`proxy_set_header` 继承覆盖、缺少 `deny all` 的 `allow`、location 级 `if` 陷阱、`merge_slashes off`、`keepalive` 缺少 HTTP/1.1、内嵌凭据……）汇总在一个可筛选、可搜索的列表中，并联动编辑器行号标记与画布高亮。
+- **60+ 配置与 Gixy 级安全检查。** 解析错误、nginx 自检报告、语义检查与安全检查（CRLF / HTTP 响应拆分、客户端可控 `proxy_pass` SSRF、`$http_host` 主机头伪造、`alias` 目录穿越、`add_header`/`proxy_set_header` 继承覆盖、不安全 CORS Origin 正则与凭据组合、`valid_referers none`、`autoindex on`、弃用 `listen ... http2`、缺少 `deny all` 的 `allow`、location 级 `if` 陷阱、`merge_slashes off`、`keepalive` 缺少 HTTP/1.1、内嵌凭据……）汇总在一个支持双语文案与建议全文搜索的列表中，并联动编辑器行号标记与画布高亮。
 - **值得细读的拓扑。** React Flow 画布：L7 HTTP / L4 Stream / 未关联定义泳道、平行边自动弯曲防重叠、缩放、按节点类型着色的缩略小地图、拖拽重排、布局旋转、命中高亮搜索，以及按追踪 server 隔离的路径高亮。
-- **可控的多格式导出。** 支持导出 JSON（`schemaVersion: 2`）、全画布 1:1 PNG、Markdown 诊断报告与 Mermaid 拓扑图；提供一键脱敏主机名、IP 与凭据选项，并在发现内嵌凭据时提前警告。
+- **可控的多格式导出。** 支持导出 JSON（`schemaVersion: 2`）、全画布 1:1 PNG、中英双语 Markdown 诊断报告与 Mermaid 拓扑图；提供一键脱敏主机名、IPv4/IPv6、敏感请求/响应头、`set` 密钥与 URL/Query 凭据选项，并在发现内嵌凭据时提前警告。
 - **编辑器体验与无障碍。** 防 XSS 语法高亮、错误/警告行号标记、内置 `Ctrl+F` 查找栏、`nginx -T` 多文件跳转选择器、深浅双主题 WCAG 2.1 AA 对比度、快捷键弹窗（`?`）、可见状态 Toast 提示、引导教程与完整中英文双语界面。
 
 ## 快捷键
@@ -53,8 +53,10 @@ Nginx UI Topology 是一个本地优先的 Web 工具，用于理解 nginx 的�
 
 ## 快速开始
 
+使用 Node 24（见 `.nvmrc`）：
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -67,7 +69,7 @@ npm run dev
 3. 在画布上方的请求栏中追踪请求——实时追踪会跟随你的编辑。
 4. 点击问题跳转到源码行；点击节点、边线或追踪步骤查看证据。
 5. 用搜索查找 server、upstream、后端或指令；拖动节点重排；需要时旋转布局。
-6. 需要分享或归档时导出 PNG 或 JSON。
+6. 需要分享或归档时导出 JSON、PNG、双语 Markdown 报告或 Mermaid 图。
 
 ## 支持的 nginx 概念
 

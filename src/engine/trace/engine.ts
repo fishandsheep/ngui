@@ -3,7 +3,7 @@ import { childDirectives } from "../ast";
 import { edgeId, entryNodeId, locationNodeId, serverNodeId } from "../ids";
 import type { ConfigModel, LocationModel, ServerModel } from "../model";
 import type { RouteOutcome, RouteRequest, RouteStep, RouteTrace } from "../types";
-import { applyErrorPage, resolveContent } from "./content";
+import { applyErrorPage, resolveContent, resolveResponseHeaders } from "./content";
 import { normalizeUri } from "./normalize";
 import { resolveRedirectLocation, runRewrite, type RewriteRun } from "./rewrite";
 import { findLocation, selectServer, type ServerMatch } from "./select";
@@ -595,9 +595,13 @@ function toTrace(
 ): RouteTrace {
   const steps = [serverStep, ...world.steps];
   // An error page keeps the original error status even though another handler produced the body.
+  const baseOutcome = world.outcome as RouteOutcome;
+  const effectiveStatus = world.errorStatus ?? baseOutcome.status;
+  const responseHeaders = resolveResponseHeaders(world, effectiveStatus);
   const outcome: RouteOutcome = {
-    ...(world.outcome as RouteOutcome),
-    ...(world.errorStatus ? { status: world.errorStatus } : {})
+    ...baseOutcome,
+    ...(world.errorStatus ? { status: world.errorStatus } : {}),
+    ...(responseHeaders ? { responseHeaders } : {})
   };
   const trace: RouteTrace = {
     status: "routed",

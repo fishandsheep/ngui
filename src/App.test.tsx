@@ -133,6 +133,7 @@ describe("workspace", () => {
   });
 
   it("toggles the theme through data-theme", async () => {
+    window.localStorage.setItem("ngui-theme", "dark");
     render(<AppRoot />);
     await screen.findByRole("combobox", { name: "Request" }, { timeout: 8000 });
     const before = document.documentElement.dataset.theme;
@@ -258,4 +259,85 @@ describe("workspace", () => {
     fireEvent.keyDown(document.body, { key: "?" });
     expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
   });
+
+  it("searches issues using translated Chinese message and suggestion text", async () => {
+    window.localStorage.setItem("ngui-language", "zh");
+    render(<AppRoot />);
+    await screen.findByRole("combobox", { name: "请求" }, { timeout: 8000 });
+
+    fireEvent.click(screen.getByRole("button", { name: "示例" }));
+    fireEvent.click(screen.getByRole("option", { name: /损坏的配置/ }));
+
+    // Wait for the broken config to load and settle, then switch to all issues.
+    const editor = screen.getByRole("textbox", { name: "Nginx 配置" }) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toContain("upstream payments"), { timeout: 4000 });
+    fireEvent.click(screen.getByRole("button", { name: "配置中的全部问题" }));
+    const search = await screen.findByRole("searchbox", { name: "筛选问题…" }, { timeout: 5000 });
+
+    // Search using Chinese words from the rendered message text (not the English messageKey).
+    fireEvent.change(search, { target: { value: "未知主机" } });
+    await waitFor(() => {
+      const items = document.querySelectorAll(".issue-item");
+      expect(items.length).toBeGreaterThan(0);
+      expect(document.querySelector(".issues")).toHaveTextContent("default_server");
+    });
+
+    // Search using Chinese words from the suggestion text.
+    fireEvent.change(search, { target: { value: "尾部斜杠" } });
+    await waitFor(() => {
+      const items = document.querySelectorAll(".issue-item");
+      expect(items.length).toBeGreaterThan(0);
+      expect(document.querySelector(".issues")).toHaveTextContent("alias");
+    });
+
+    // Unmatched query empties the list cleanly.
+    fireEvent.change(search, { target: { value: "完全不存在的关键词" } });
+    await waitFor(() => expect(document.querySelector(".issues")).toHaveTextContent("未发现问题"));
+  }, 15000);
+
+  it("displays effective response headers, status omission, and dropped inherited headers in route results", async () => {
+    const HEADER_CONFIG = `
+http {
+  server {
+    listen 80;
+    server_name app.example.com;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location /override {
+      add_header Cache-Control "no-store";
+      return 403;
+    }
+  }
+}`;
+    render(<AppRoot />);
+    const editor = await screen.findByRole("textbox", { name: "Nginx configuration" }, { timeout: 8000 });
+    fireEvent.change(editor, { target: { value: HEADER_CONFIG } });
+
+    const result = await screen.findByRole("region", { name: "Route result" }, { timeout: 6000 });
+    await waitFor(() => expect(result).toHaveTextContent("Response headers (add_header)"), { timeout: 5000 });
+    expect(result).toHaveTextContent("Cache-Control: no-store");
+    expect(result).toHaveTextContent("omitted on 403");
+    expect(result).toHaveTextContent("Dropped inherited headers: Strict-Transport-Security");
+  }, 15000);
+
+  it("marks non-always add_header entries as selected 2xx/3xx statuses only when upstream status is unknown", async () => {
+    const PROXY_HEADER_CONFIG = `
+http {
+  upstream api { server 10.0.0.1:8080; }
+  server {
+    listen 80;
+    server_name app.example.com;
+    location /api {
+      add_header X-Frame-Options DENY;
+      proxy_pass http://api;
+    }
+  }
+}`;
+    render(<AppRoot />);
+    const editor = await screen.findByRole("textbox", { name: "Nginx configuration" }, { timeout: 8000 });
+    fireEvent.change(editor, { target: { value: PROXY_HEADER_CONFIG } });
+
+    const result = await screen.findByRole("region", { name: "Route result" }, { timeout: 6000 });
+    await waitFor(() => expect(result).toHaveTextContent("X-Frame-Options: DENY"), { timeout: 5000 });
+    expect(result).toHaveTextContent("selected 2xx/3xx statuses only");
+  }, 15000);
 });

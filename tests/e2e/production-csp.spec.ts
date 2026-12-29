@@ -58,3 +58,41 @@ test("supports method, headers/assumptions drawer, shortcuts modal, and redacted
   // Visible toast confirms export
   await expect(page.locator(".toast")).toContainText("nginx-report.md");
 });
+
+test("shows effective response headers and supports localized issue search under CSP", async ({ page }) => {
+  const editor = page.getByRole("textbox", { name: "Nginx configuration" });
+  await editor.fill(`http {
+  server {
+    listen 443 ssl http2;
+    server_name app.example.com;
+    ssl_certificate /etc/ssl/c.crt;
+    ssl_certificate_key /etc/ssl/c.key;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location /denied {
+      add_header Cache-Control "no-store";
+      valid_referers none blocked example.com;
+      autoindex on;
+      return 403;
+    }
+  }
+}`);
+
+  const result = page.getByRole("region", { name: "Route result" });
+  await expect(result).toContainText("Response headers (add_header)");
+  await expect(result).toContainText("Cache-Control: no-store");
+  await expect(result).toContainText("omitted on 403");
+  await expect(result).toContainText("Dropped inherited headers: Strict-Transport-Security");
+
+  const original = await editor.inputValue();
+  await editor.fill(original.replace("location /denied {", "location /denied { add_header_inherit merge;"));
+  await expect(result).toContainText("Strict-Transport-Security: max-age=31536000");
+  await expect(result).not.toContainText("Dropped inherited headers");
+
+  // Switch to Chinese UI and search issues by Chinese translated text.
+  await page.getByRole("button", { name: "切换到中文" }).click();
+  await page.getByRole("button", { name: "配置中的全部问题" }).click();
+  const issueSearch = page.getByRole("searchbox", { name: "筛选问题…" });
+  await expect(issueSearch).toBeVisible();
+  await issueSearch.fill("目录");
+  await expect(page.locator(".issues")).toContainText("autoindex on");
+});

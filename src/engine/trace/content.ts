@@ -1,9 +1,16 @@
 import type { Message } from "../../i18n/types";
 import { childDirectives, type NginxBlock, type NginxDirective } from "../ast";
-import { PASS_DIRECTIVES } from "../directives";
+import { PASS_DIRECTIVES, parseAddHeader } from "../directives";
 import { directiveRouteNodeId, edgeId, targetNodeId, upstreamNodeId, variableNodeId } from "../ids";
-import { inheritedDirective, inheritedDirectives, type UpstreamModel } from "../model";
-import type { BackendExpectation, OutcomeKind, ProxyExpectation, RouteOutcome } from "../types";
+import { inheritedDirective, inheritedDirectives, resolveAddHeaders, type UpstreamModel } from "../model";
+import type {
+  BackendExpectation,
+  OutcomeKind,
+  ProxyExpectation,
+  ResponseHeaderEntry,
+  ResponseHeadersExpectation,
+  RouteOutcome
+} from "../types";
 import { addStep, cloneWorld, degrade, type Fork, type World } from "./world";
 import { containsVariables, evaluate, literal } from "./variables";
 
@@ -128,6 +135,26 @@ function localOnlyScopes(world: World): NginxBlock[] {
   if (world.location) scopes.push(world.location.directive);
   else scopes.push(world.server.directive);
   return scopes;
+}
+
+/** Status codes for which nginx emits `add_header` even without the `always` flag (ngx_http_headers_filter_module). */
+const ADD_HEADER_DEFAULT_STATUSES = new Set([200, 201, 204, 206, 301, 302, 303, 304, 307, 308]);
+
+export function resolveResponseHeaders(world: World, status?: number): ResponseHeadersExpectation | undefined {
+  // nginx 444 closes the connection without sending any HTTP response or headers.
+  if (status === 444) return undefined;
+  const { effective: winningDirectives, droppedInherited } = resolveAddHeaders(configChain(world));
+  const effective: ResponseHeaderEntry[] = [];
+
+  for (const directive of winningDirectives) {
+    const { name, value, always } = parseAddHeader(directive.args);
+    if (!name) continue;
+    const omittedForStatus = status !== undefined && !always && !ADD_HEADER_DEFAULT_STATUSES.has(status);
+    effective.push({ name, value, always, omittedForStatus });
+  }
+
+  if (!effective.length && !droppedInherited.length) return undefined;
+  return { effective, droppedInherited };
 }
 
 /**

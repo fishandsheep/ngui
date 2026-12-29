@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useI18n } from "../i18n/useI18n";
+import type { Message } from "../i18n/types";
 import {
   analyze,
   formatRequestUrl,
@@ -52,6 +54,7 @@ export interface Workspace {
 }
 
 export function useWorkspace(): Workspace {
+  const { message } = useI18n();
   const [state, dispatch] = useReducer(workspaceReducer, undefined, createWorkspaceState);
   const debouncedConfig = useDebouncedValue(state.config, 180);
   const debouncedRequest = useDebouncedValue(state.request, 120);
@@ -110,8 +113,8 @@ export function useWorkspace(): Workspace {
     [analysis.graph, state.issueScope, trace]
   );
   const issues = useMemo(
-    () => filterIssues(scopedIssues, state.issueFilter, state.issueQuery),
-    [scopedIssues, state.issueFilter, state.issueQuery]
+    () => filterIssues(scopedIssues, state.issueFilter, state.issueQuery, message),
+    [message, scopedIssues, state.issueFilter, state.issueQuery]
   );
   const issueCounts = useMemo(() => countIssues(scopedIssues), [scopedIssues]);
   const totalIssueCounts = useMemo(() => countIssues(analysis.graph.issues), [analysis.graph.issues]);
@@ -144,16 +147,27 @@ function scopeIssues(graph: TopologyGraph, scope: IssueScope, trace?: RouteTrace
   );
 }
 
-function filterIssues(scoped: ConfigIssue[], filter: IssueFilter, query: string): ConfigIssue[] {
+function filterIssues(
+  scoped: ConfigIssue[],
+  filter: IssueFilter,
+  query: string,
+  renderMessage: (value: Message) => string
+): ConfigIssue[] {
   let result = filter === "all" ? scoped : scoped.filter((issue) => issue.severity === filter);
   const needle = query.trim().toLowerCase();
   if (needle) {
-    result = result.filter(
-      (issue) =>
-        issue.messageKey.toLowerCase().includes(needle) ||
-        issue.loc.file?.toLowerCase().includes(needle) ||
-        Object.values(issue.params ?? {}).some((val) => String(val).toLowerCase().includes(needle))
-    );
+    result = result.filter((issue) => {
+      if (issue.messageKey.toLowerCase().includes(needle)) return true;
+      if (issue.loc.file?.toLowerCase().includes(needle)) return true;
+      if (Object.values(issue.params ?? {}).some((val) => String(val).toLowerCase().includes(needle))) return true;
+      const text = renderMessage({ key: issue.messageKey, params: issue.params }).toLowerCase();
+      if (text.includes(needle)) return true;
+      if (issue.suggestionKey) {
+        const suggestion = renderMessage({ key: issue.suggestionKey, params: issue.params }).toLowerCase();
+        if (suggestion.includes(needle)) return true;
+      }
+      return false;
+    });
   }
   return [...result].sort(
     (left, right) =>

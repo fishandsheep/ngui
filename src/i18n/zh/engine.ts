@@ -40,6 +40,8 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "server.duplicateServerName.suggestion": "每个名称和 listen 套接字只保留一个 server。",
   "server.listen443WithoutSsl": "`listen {value}` 使用 443 端口却未启用 `ssl`。",
   "server.listen443WithoutSsl.suggestion": "添加 `ssl`，或将此 server 移到其他端口。",
+  "server.deprecatedListenHttp2": "`listen {value}` 内联启用了 `http2`，该写法自 nginx 1.25.1 起已弃用。",
+  "server.deprecatedListenHttp2.suggestion": "从 `listen` 中移除 `http2`，改用独立的 `http2 on;` 指令。",
   "server.sslMissingCertificate": "`listen {listen}` 启用了 `ssl` 但未定义 `ssl_certificate`，nginx 拒绝启动。",
   "server.sslMissingCertificate.suggestion":
     "在此 server 或 `http` 块中添加 `ssl_certificate` 和 `ssl_certificate_key`。",
@@ -76,7 +78,7 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "location.proxyPassUriWithPrefix.suggestion": "nginx 会用该 URI 替换匹配的前缀；请确认后端收到的路径。",
   "location.aliasTraversal": "`alias {alias}` 以 `/` 结尾而 location `{path}` 不是；请求 `{path}../` 可能逃出该目录。",
   "location.aliasTraversal.suggestion": "给 location 补上尾部斜杠，或在 location 恰好等于最后一段路径时改用 `root`。",
-  "location.addHeaderOverrides": "location `{path}` 中的 `add_header` 会替换全部继承的 header，丢失 {headers}。",
+  "location.addHeaderOverrides": "location `{path}` 丢失了继承的安全响应头 {headers}。",
   "location.addHeaderOverrides.suggestion": "在此 location 中重复声明这些安全 header。",
   "location.proxySetHeaderOverrides":
     "location `{path}` 中的 `proxy_set_header` 会替换全部继承的代理 header，丢失 {headers}。",
@@ -125,6 +127,18 @@ export const engineZh: Record<EngineMessageKey, MessageTemplate> = {
   "security.mergeSlashesOff":
     "`merge_slashes off` 关闭了斜杠合并，请求 `//admin` 可能绕过 `location /admin` 等前缀规则。",
   "security.mergeSlashesOff.suggestion": "除非上游明确需要原始重复斜杠，否则保持默认的 `merge_slashes on`。",
+  "security.insecureCorsRegex":
+    "针对 `{variable}` 的 CORS/来源正则 `{pattern}` 未两端锚定或包含未转义的 `.`，容易被仿冒域名绕过校验。",
+  "security.insecureCorsRegex.suggestion":
+    "用 `^` 和 `$` 锚定两端并转义字面点号（`\\.`），例如 `^https://example\\.com$`。",
+  "security.insecureCorsCredentials":
+    "`Access-Control-Allow-Origin {origin}` 与 `Access-Control-Allow-Credentials true` 同时使用：`*` 会被浏览器拒绝，无校验反射 `$http_origin` 会向任意来源暴露带凭据响应。",
+  "security.insecureCorsCredentials.suggestion":
+    "通过严格的 `map` 白名单校验 `$http_origin` 后，再配合凭据响应头反射来源。",
+  "security.validReferersNone": "`valid_referers` 允许 `none`，不带 `Referer` 请求头的请求将直接绕过校验。",
+  "security.validReferersNone.suggestion": "若该路由依赖 `valid_referers` 做防盗链或来源限制，请移除 `none`。",
+  "security.autoindexOn": "`autoindex on` 在未命中索引文件时会暴露目录文件列表。",
+  "security.autoindexOn.suggestion": "除非明确需要公开目录浏览，否则请关闭目录列表（`autoindex off;`）。",
   "tls.insecureProtocols": "`ssl_protocols` 启用了 {protocols}。",
   "tls.insecureProtocols.suggestion": "只允许 `TLSv1.2` 和 `TLSv1.3`。",
   "secret.embeddedCredential": "`{directive}` 中含有疑似凭据的内容。",

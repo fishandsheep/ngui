@@ -54,3 +54,24 @@ export function extractVariables(template: string): string[] {
   }
   return found;
 }
+
+/**
+ * Parses `add_header name value [always]` following nginx's exact rule:
+ * `always` is only recognized as a trailing flag when at least 3 arguments are present.
+ */
+export function parseAddHeader(args: string[]): { name: string; value: string; always: boolean } {
+  const name = args[0] ?? "";
+  const always = args.length >= 3 && args[args.length - 1] === "always";
+  const valueArgs = always ? args.slice(1, -1) : args.slice(1);
+  return { name, value: valueArgs.join(" "), always };
+}
+
+/** Strips nginx's required outer parentheses from `if (…)` arguments. */
+export function parseIfCondition(args: string[]): string[] {
+  const result = [...args];
+  if (result.length > 0 && result[0].startsWith("(")) result[0] = result[0].slice(1);
+  if (result.length > 0 && result[result.length - 1].endsWith(")")) {
+    result[result.length - 1] = result[result.length - 1].slice(0, -1);
+  }
+  return result.filter((arg) => arg !== "");
+}

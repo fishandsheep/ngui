@@ -103,7 +103,7 @@ export function IssuesPanel({
             {counts.info}
           </button>
         </div>
-        {totalScoped > 3 || issueQuery ? (
+        {totalScoped > 1 || issueQuery ? (
           <input
             type="search"
             className="issues-search"

@@ -621,3 +621,103 @@ describe("rendered explanations", () => {
     ]);
   });
 });
+
+describe("effective response headers (add_header)", () => {
+  const HEADER_CONFIG = `
+http {
+  server {
+    listen 80;
+    server_name app.example.com;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    add_header X-Frame-Options DENY;
+
+    location /inherited {
+      return 200 "ok";
+    }
+
+    location /override {
+      add_header Cache-Control "no-store";
+      return 200 "ok";
+    }
+
+    location /denied {
+      return 403;
+    }
+  }
+}`;
+
+  it("inherits merge recursively, preserves duplicate names and allows local resets", () => {
+    const config = `http {
+      add_header_inherit merge;
+      add_header X-Test outer;
+      server {
+        listen 80;
+        add_header X-Test middle;
+        location / { add_header X-Test inner; return 200; }
+        location /reset { add_header_inherit on; add_header X-Local yes; return 200; }
+        location /off { add_header_inherit off; return 200; }
+      }
+    }`;
+    const headers = (path: string) => run(config, http(path)).trace.outcome.responseHeaders;
+    expect(headers("/")?.effective.map((header) => header.value)).toEqual(["inner", "middle", "outer"]);
+    expect(headers("/reset")?.droppedInherited).toEqual(["X-Test"]);
+    expect(headers("/off")).toEqual({ effective: [], droppedInherited: ["X-Test"] });
+  });
+
+  it("inherits server-level add_header when a location declares none", () => {
+    const { trace } = run(HEADER_CONFIG, http("/inherited", { host: "app.example.com" }));
+    expect(trace.outcome.responseHeaders).toEqual({
+      effective: [
+        { name: "Strict-Transport-Security", value: "max-age=31536000", always: true, omittedForStatus: false },
+        { name: "X-Frame-Options", value: "DENY", always: false, omittedForStatus: false }
+      ],
+      droppedInherited: []
+    });
+  });
+
+  it("records dropped inherited headers when an inner location declares its own add_header", () => {
+    const { trace } = run(HEADER_CONFIG, http("/override", { host: "app.example.com" }));
+    expect(trace.outcome.responseHeaders).toEqual({
+      effective: [{ name: "Cache-Control", value: "no-store", always: false, omittedForStatus: false }],
+      droppedInherited: ["Strict-Transport-Security", "X-Frame-Options"]
+    });
+  });
+
+  it("flags headers missing always as omitted on 4xx/5xx responses", () => {
+    const { trace } = run(HEADER_CONFIG, http("/denied", { host: "app.example.com" }));
+    expect(trace.outcome.status).toBe(403);
+    expect(trace.outcome.responseHeaders).toEqual({
+      effective: [
+        { name: "Strict-Transport-Security", value: "max-age=31536000", always: true, omittedForStatus: false },
+        { name: "X-Frame-Options", value: "DENY", always: false, omittedForStatus: true }
+      ],
+      droppedInherited: []
+    });
+  });
+
+  it("treats two-argument `add_header Name always` as value and omits headers on return 444", () => {
+    const config = `
+http {
+  server {
+    listen 80;
+    server_name app.example.com;
+    add_header X-Mode always;
+    location /ok {
+      return 200 "ok";
+    }
+    location /drop {
+      add_header X-Test 1 always;
+      return 444;
+    }
+  }
+}`;
+    const okTrace = run(config, http("/ok", { host: "app.example.com" })).trace;
+    expect(okTrace.outcome.responseHeaders).toEqual({
+      effective: [{ name: "X-Mode", value: "always", always: false, omittedForStatus: false }],
+      droppedInherited: []
+    });
+    const dropTrace = run(config, http("/drop", { host: "app.example.com" })).trace;
+    expect(dropTrace.outcome.status).toBe(444);
+    expect(dropTrace.outcome.responseHeaders).toBeUndefined();
+  });
+});

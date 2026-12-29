@@ -155,6 +155,11 @@ export const uiEn = {
   "route.staticAutoindex": "Directory listing enabled",
   "route.redirectTarget": "Location header",
   "route.responseBody": "Response body",
+  "route.responseHeaders": "Response headers (add_header)",
+  "route.responseHeaderAlways": "always",
+  "route.responseHeader2xx3xx": "selected 2xx/3xx statuses only",
+  "route.responseHeaderOmitted": "omitted on {status}",
+  "route.responseHeadersDropped": "Dropped inherited headers: {headers}",
 
   // --- Details panel ---------------------------------------------------------------------
   "details.title": "Details",

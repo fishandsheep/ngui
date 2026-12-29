@@ -11,6 +11,49 @@ import { analyze, traceRequest } from "./index";
 const keys = (config: string) => analyze(config).graph.issues.map((issue) => `${issue.severity}:${issue.messageKey}`);
 const has = (config: string, expected: string) => expect(keys(config)).toContain(expected);
 
+it("warns only where a location drops effective inherited security headers", () => {
+  const config = (mode: string) => `http {
+    add_header_inherit merge;
+    add_header X-Frame-Options DENY;
+    server {
+      listen 80;
+      add_header X-Test outer;
+      location / { ${mode} return 200; }
+    }
+  }`;
+  const warning = "warning:location.addHeaderOverrides";
+  expect(keys(config("add_header X-Local yes;"))).not.toContain(warning);
+  expect(keys(config("add_header_inherit on; add_header X-Local yes;"))).toContain(warning);
+  expect(keys(config("add_header_inherit off;"))).toContain(warning);
+});
+
+it("reports an inherited off mode at the location that loses security headers", () => {
+  const issues = keys(`http { server {
+    listen 80;
+    add_header_inherit off;
+    add_header X-Frame-Options DENY;
+    location / { location /nested { return 200; } return 200; }
+  } }`);
+  expect(issues.filter((key) => key === "warning:location.addHeaderOverrides")).toHaveLength(1);
+});
+
+it("checks merged CORS headers once where the unsafe pair first applies", () => {
+  const warnings = (mode: string) =>
+    keys(`http { server {
+    listen 80;
+    add_header_inherit ${mode};
+    add_header Access-Control-Allow-Credentials true;
+    location / {
+      add_header Access-Control-Allow-Origin $http_origin;
+      location /nested { add_header X-Test test; return 200; }
+      return 200;
+    }
+  } }`).filter((key) => key === "warning:security.insecureCorsCredentials");
+  expect(warnings("merge")).toHaveLength(1);
+  expect(warnings("on")).toHaveLength(0);
+  expect(warnings("off")).toHaveLength(0);
+});
+
 describe("nginx's own report", () => {
   it("turns [emerg] lines from the dump into error issues at the reported position", () => {
     const dump = [
@@ -354,5 +397,138 @@ describe("issue presentation", () => {
 
     // Repeated analysis is deterministic, which the export and the canvas rely on.
     expect(analyze(config).graph.nodes.map((node) => node.id)).toEqual(graph.nodes.map((node) => node.id));
+  });
+
+  it("detects weak CORS origin regexes in both map and if, while accepting strict patterns", () => {
+    const insecure = `
+http {
+  map $http_origin $cors_ok {
+    default "";
+    ~*^https://example.com$ $http_origin;
+    ~*trusted\\.org $http_origin;
+    ~*^https://a\\.com|https://b\\.com$ $http_origin;
+    ~*^https://.*\\.example\\.com$ $http_origin;
+  }
+  map \${http_referer} $ref_ok {
+    default 0;
+    ~*evil\\.org 1;
+  }
+  server {
+    listen 80;
+    server_name api.example.com;
+    location /a {
+      if ($http_origin ~* ^https?://app.example.com$) {
+        add_header Access-Control-Allow-Origin $http_origin always;
+        add_header Access-Control-Allow-Credentials true always;
+      }
+      return 200;
+    }
+    location /strict-guard {
+      if ($http_origin ~* ^https://app\\.example\\.com$) {
+        add_header Access-Control-Allow-Origin $http_origin always;
+        add_header Access-Control-Allow-Credentials true always;
+      }
+      return 200;
+    }
+    location /exact-guard {
+      if ($http_origin = "https://app.example.com") {
+        add_header Access-Control-Allow-Origin $http_origin always;
+        add_header Access-Control-Allow-Credentials true always;
+      }
+      return 200;
+    }
+    location /weak-guard {
+      if ($http_origin != "") {
+        add_header Access-Control-Allow-Origin $http_origin always;
+        add_header Access-Control-Allow-Credentials true always;
+      }
+      return 200;
+    }
+  }
+}`;
+    const issues = analyze(insecure).graph.issues;
+    const insecureCodes = issues.filter((i) => i.messageKey === "security.insecureCorsRegex");
+    // Four weak map $http_origin patterns + one braced map ${http_referer} + one weak if regex = 6.
+    expect(insecureCodes).toHaveLength(6);
+    // Both the weak-regex if (/a) and non-allowlist if (/weak-guard) MUST flag insecureCorsCredentials,
+    // while strict regex (/strict-guard) and exact match (/exact-guard) stay clean.
+    const credIssues = issues.filter((i) => i.messageKey === "security.insecureCorsCredentials");
+    expect(credIssues).toHaveLength(2);
+
+    const secure = `
+http {
+  map $http_origin $cors_ok {
+    default "";
+    ~*^https://([a-z0-9-]+\\.)?example\\.com$ $http_origin;
+  }
+  server {
+    listen 80;
+    server_name api.example.com;
+    location / {
+      if ($http_origin ~* ^https://app\\.example\\.com$) {
+        add_header Access-Control-Allow-Origin $http_origin always;
+      }
+      return 200;
+    }
+  }
+}`;
+    expect(analyze(secure).graph.issues.some((i) => i.messageKey === "security.insecureCorsRegex")).toBe(false);
+  });
+
+  it("detects Access-Control-Allow-Credentials true with wildcard or unguarded $http_origin", () => {
+    const badWildcard = `
+http {
+  server {
+    listen 80;
+    server_name api.example.com;
+    location /wild {
+      add_header Access-Control-Allow-Origin * always;
+      add_header Access-Control-Allow-Credentials true always;
+      return 200;
+    }
+    location /reflect {
+      add_header Access-Control-Allow-Origin $http_origin;
+      add_header Access-Control-Allow-Credentials true;
+      return 200;
+    }
+    location /safe {
+      add_header Access-Control-Allow-Origin $cors_origin always;
+      add_header Access-Control-Allow-Credentials true always;
+      return 200;
+    }
+  }
+}`;
+    const credIssues = analyze(badWildcard).graph.issues.filter(
+      (i) => i.messageKey === "security.insecureCorsCredentials"
+    );
+    expect(credIssues).toHaveLength(2);
+    expect(credIssues.map((i) => i.params?.origin)).toEqual(["*", "$http_origin"]);
+  });
+
+  it("detects valid_referers none, autoindex on, and deprecated listen ... http2", () => {
+    const config = `
+http {
+  server {
+    listen 443 ssl http2;
+    server_name cdn.example.com;
+    ssl_certificate /etc/ssl/c.crt;
+    ssl_certificate_key /etc/ssl/c.key;
+
+    location /media/ {
+      valid_referers none blocked server_names *.example.com;
+      autoindex on;
+      root /srv/media;
+    }
+    location /safe/ {
+      valid_referers server_names *.example.com;
+      autoindex off;
+      root /srv/safe;
+    }
+  }
+}`;
+    const issues = analyze(config).graph.issues;
+    expect(issues.filter((i) => i.messageKey === "security.validReferersNone")).toHaveLength(1);
+    expect(issues.filter((i) => i.messageKey === "security.autoindexOn")).toHaveLength(1);
+    expect(issues.filter((i) => i.messageKey === "server.deprecatedListenHttp2")).toHaveLength(1);
   });
 });

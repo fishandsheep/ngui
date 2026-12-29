@@ -7,8 +7,22 @@ import {
   type ParsedSource,
   type SourceLocation
 } from "./ast";
-import { PASS_DIRECTIVES, extractVariables, firstVariable, hasUriPart, upstreamName } from "./directives";
-import { inheritedDirectives, type ConfigModel, type LocationModel, type ServerModel } from "./model";
+import {
+  PASS_DIRECTIVES,
+  extractVariables,
+  firstVariable,
+  hasUriPart,
+  parseAddHeader,
+  parseIfCondition,
+  upstreamName
+} from "./directives";
+import {
+  inheritedDirectives,
+  resolveAddHeaders,
+  type ConfigModel,
+  type LocationModel,
+  type ServerModel
+} from "./model";
 import type { ConfigIssue, IssueSeverity } from "./types";
 
 /**
@@ -245,6 +259,17 @@ function checkServers({ model, report }: AnalysisContext) {
             params: { value: listen.text },
             nodes: [listen.directive],
             suggestion: "server.listen443WithoutSsl.suggestion"
+          });
+        }
+
+        if (isHttp && listen.flags.includes("http2")) {
+          report({
+            code: "server.deprecatedListenHttp2",
+            severity: "info",
+            loc: listen.directive.loc,
+            params: { value: listen.text },
+            nodes: [listen.directive],
+            suggestion: "server.deprecatedListenHttp2.suggestion"
           });
         }
       }
@@ -590,19 +615,24 @@ function checkLocations({ model, report }: AnalysisContext) {
         });
       }
 
-      const addHeaderDirectives = childDirectives(block, "add_header");
-      const headers = addHeaderDirectives.map((directive) => directive.args[0]?.toLowerCase());
-      if (headers.length > 0 && !location.named) {
-        const parent = inheritedDirectives(block.parent ?? server.directive, "add_header", model.http)
-          .map((directive) => directive.args[0]?.toLowerCase())
-          .filter((name) => name && SECURITY_HEADERS.includes(name) && !headers.includes(name));
-        if (parent.length > 0) {
+      const addHeaderDirectives = [
+        ...childDirectives(block, "add_header"),
+        ...childDirectives(block, "add_header_inherit").filter(
+          (directive) => directive.args[0]?.toLowerCase() === "off"
+        )
+      ];
+      if (!location.named) {
+        const { droppedAt, droppedInherited } = headersAt(block, model.http);
+        const parent = droppedInherited
+          .map((name) => name.toLowerCase())
+          .filter((name) => SECURITY_HEADERS.includes(name));
+        if (droppedAt === block && parent.length > 0) {
           report({
             code: "location.addHeaderOverrides",
             severity: "warning",
-            loc: addHeaderDirectives[0].loc,
+            loc: addHeaderDirectives[0]?.loc ?? block.loc,
             params: { path, headers: parent.join(", ") },
-            nodes: addHeaderDirectives,
+            nodes: addHeaderDirectives.length ? addHeaderDirectives : [block],
             suggestion: "location.addHeaderOverrides.suggestion"
           });
         }
@@ -876,7 +906,42 @@ function checkTls({ model, report }: AnalysisContext) {
   }
 }
 
+const ORIGIN_REF_VAR = /^\$(?:\{http_(?:origin|referer)\}|http_(?:origin|referer))$/;
+const HTTP_ORIGIN_VAR = /^\$(?:\{http_origin\}|http_origin)$/;
+
+function headersAt(block: NginxBlock, http?: NginxBlock) {
+  const chain: NginxBlock[] = [];
+  for (let scope: NginxBlock | undefined = block; scope; scope = scope.parent) {
+    chain.push(scope);
+    if (scope.name === "http") break;
+    if (scope.name === "server") {
+      if (http) chain.push(http);
+      break;
+    }
+  }
+  return resolveAddHeaders(chain);
+}
+
 function checkSecurity({ model, report }: AnalysisContext) {
+  for (const map of model.maps) {
+    if (!ORIGIN_REF_VAR.test(map.source)) continue;
+    for (const child of map.directive.children) {
+      if ("children" in child || child.name === "default" || child.name === "hostnames" || child.name.startsWith("\\"))
+        continue;
+      const regexMatch = /^~\*?(.+)$/.exec(child.name);
+      if (regexMatch && isWeakOriginRegex(regexMatch[1])) {
+        report({
+          code: "security.insecureCorsRegex",
+          severity: "warning",
+          loc: child.loc,
+          params: { variable: map.source, pattern: regexMatch[1] },
+          nodes: [child, map.directive],
+          suggestion: "security.insecureCorsRegex.suggestion"
+        });
+      }
+    }
+  }
+
   for (const node of walkNodes(model.root)) {
     if ("children" in node) {
       // Check `allow` without `deny all` inside any block.
@@ -891,6 +956,84 @@ function checkSecurity({ model, report }: AnalysisContext) {
           suggestion: "security.allowWithoutDeny.suggestion"
         });
       }
+
+      // Check weak Origin/Referer regexes in `if ($http_origin ~* ...)`.
+      // Only treat an `if` as a safe origin allowlist guard if it matches `$http_origin`
+      // via exact `=` (non-empty) or a strict positive regex `~`/`~*`.
+      let isStrictOriginGuardIf = false;
+      if (node.name === "if") {
+        const cond = parseIfCondition(node.args);
+        if (cond[0] && ORIGIN_REF_VAR.test(cond[0])) {
+          const isOrigin = HTTP_ORIGIN_VAR.test(cond[0]);
+          if (cond.length >= 3 && /^(~|~\*)$/.test(cond[1])) {
+            if (isWeakOriginRegex(cond[2])) {
+              report({
+                code: "security.insecureCorsRegex",
+                severity: "warning",
+                loc: node.loc,
+                params: { variable: cond[0], pattern: cond[2] },
+                nodes: [node],
+                suggestion: "security.insecureCorsRegex.suggestion"
+              });
+            } else if (isOrigin) {
+              isStrictOriginGuardIf = true;
+            }
+          } else if (isOrigin && cond.length >= 3 && cond[1] === "=" && cond[2] !== "") {
+            isStrictOriginGuardIf = true;
+          }
+        }
+      }
+
+      // Check dangerous Access-Control-Allow-Origin + Access-Control-Allow-Credentials combinations.
+      const local = childDirectives(node, "add_header");
+      if (local.length) {
+        const { effective: headers } = headersAt(node, model.http);
+        const acao = headers.find((d) => d.args[0]?.toLowerCase() === "access-control-allow-origin");
+        const acac = headers.find((d) => d.args[0]?.toLowerCase() === "access-control-allow-credentials");
+        // An inherited pair was already checked at its declaring scope.
+        if (acao && acac && (local.includes(acao) || local.includes(acac))) {
+          const acaoVal = parseAddHeader(acao.args).value.trim();
+          const acacVal = parseAddHeader(acac.args).value.trim().toLowerCase();
+          const wildcard = acaoVal === "*";
+          const rawReflect = HTTP_ORIGIN_VAR.test(acaoVal) && !isStrictOriginGuardIf;
+          if (acacVal === "true" && (wildcard || rawReflect)) {
+            report({
+              code: "security.insecureCorsCredentials",
+              severity: "warning",
+              loc: local.includes(acao) ? acao.loc : acac.loc,
+              params: { origin: acaoVal },
+              nodes: [acao, acac],
+              suggestion: "security.insecureCorsCredentials.suggestion"
+            });
+          }
+        }
+      }
+      continue;
+    }
+
+    if (node.name === "autoindex" && node.args[0]?.toLowerCase() === "on") {
+      report({
+        code: "security.autoindexOn",
+        severity: "warning",
+        loc: node.loc,
+        nodes: [node],
+        suggestion: "security.autoindexOn.suggestion"
+      });
+      continue;
+    }
+
+    if (
+      node.name === "valid_referers" &&
+      node.args.includes("none") &&
+      node.args.some((arg) => arg !== "none" && arg !== "blocked")
+    ) {
+      report({
+        code: "security.validReferersNone",
+        severity: "warning",
+        loc: node.loc,
+        nodes: [node],
+        suggestion: "security.validReferersNone.suggestion"
+      });
       continue;
     }
 
@@ -922,10 +1065,7 @@ function checkSecurity({ model, report }: AnalysisContext) {
     }
 
     if (node.name === "add_header") {
-      const headerName = node.args[0] ?? "";
-      const hasAlways = node.args[node.args.length - 1] === "always";
-      const valArgs = hasAlways ? node.args.slice(1, -1) : node.args.slice(1);
-      const headerVal = valArgs.join(" ");
+      const { name: headerName, value: headerVal, always: hasAlways } = parseAddHeader(node.args);
       checkCrlfVariables(node, headerVal, report);
       if (SECURITY_HEADERS.includes(headerName.toLowerCase()) && !hasAlways) {
         report({
@@ -1042,4 +1182,37 @@ function isAnchored(pattern: string) {
 
 function isFullyAnchored(pattern: string) {
   return isAnchored(pattern) && (/(?<!\\)\$$/.test(pattern) || /\\[zZ]$/.test(pattern));
+}
+
+function hasTopLevelAlternation(pattern: string) {
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < pattern.length; i += 1) {
+    const ch = pattern[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")" && depth > 0) {
+      depth -= 1;
+    } else if (ch === "|" && depth === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isWeakOriginRegex(pattern: string) {
+  if (!isFullyAnchored(pattern) || hasTopLevelAlternation(pattern)) return true;
+  // Strip character classes `[...]` before checking for unescaped literal dots or permissive `.*` / `.+`.
+  const withoutClasses = pattern.replace(/\[(?:\\.|[^\]])*\]/g, "");
+  return /(?<!\\)\.(?=[a-z]{2,})/i.test(withoutClasses) || /(?<!\\)\.[*+]/.test(withoutClasses);
 }

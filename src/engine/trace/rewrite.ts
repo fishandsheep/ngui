@@ -1,5 +1,6 @@
 import type { Message } from "../../i18n/types";
 import { childDirectives, type NginxBlock, type NginxDirective, type NginxNode, type SourceLocation } from "../ast";
+import { parseIfCondition } from "../directives";
 import { directiveRouteNodeId, edgeId } from "../ids";
 import { compileRegex } from "../regex";
 import { cloneWorld, degrade, type Fork, type World } from "./world";
@@ -105,11 +106,7 @@ export function runRewrite(world: World, directives: NginxNode[], scope: "server
 
 /** nginx requires `if (…)` and strips the parentheses before evaluating the condition. */
 export function conditionArgs(block: NginxBlock) {
-  const args = [...block.args];
-  if (args.length > 0 && args[0].startsWith("(")) args[0] = args[0].slice(1);
-  if (args.length > 0 && args[args.length - 1].endsWith(")"))
-    args[args.length - 1] = args[args.length - 1].slice(0, -1);
-  return args.filter((arg) => arg !== "");
+  return parseIfCondition(block.args);
 }
 
 function merge(run: RewriteRun, inner: RewriteRun) {
