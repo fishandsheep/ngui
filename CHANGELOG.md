@@ -20,6 +20,7 @@
 
 ### Changed
 
+- Improved readability of topology labels, node borders and connections outside the highlighted path in both themes.
 - Rebuilt the UI into a component architecture (`src/app/`, `src/components/`, `src/graph/`, `src/lib/`, split stylesheets) with a single workspace state reducer; removed the old parser, sample configuration, and simulator pill UI.
 - The topology keeps its lane layout, with lane frames made click-through and the minimap colored per node type.
 - The tooling baseline now includes ESLint 9-style flat config, Prettier with a format check in CI, Node 24 via `.nvmrc`, and Dependabot.

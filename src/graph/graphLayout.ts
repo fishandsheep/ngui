@@ -422,7 +422,7 @@ function buildServerLanes(input: BuildInput): { nodes: Node[]; edges: Edge[] } |
           offset: offsets.get(edge.id) ?? 0,
           layout: input.layout
         } satisfies FlowData,
-        style: { strokeWidth: selected ? 3 : 2, opacity: dimmed ? 0.18 : 1 }
+        style: { strokeWidth: selected ? 3 : 2 }
       });
     });
 
@@ -471,7 +471,7 @@ function buildFlatEdges(input: BuildInput, matchedNodeIds: Set<string>): Edge[] 
         offset: offsets.get(edge.id) ?? 0,
         layout: input.layout
       } satisfies FlowData,
-      style: { strokeWidth: selected ? 3 : 2, opacity: dimmed ? 0.18 : 1 }
+      style: { strokeWidth: selected ? 3 : 2 }
     };
   });
 }
